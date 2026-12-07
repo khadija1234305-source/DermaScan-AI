@@ -7,6 +7,7 @@ import { getMaxUploadBytes } from "@/lib/security/upload-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 15;
 
 export async function GET() {
   const [nvidia, diseaseAvailability, lesionAvailability] = await Promise.all([

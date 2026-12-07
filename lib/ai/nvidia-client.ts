@@ -36,7 +36,7 @@ function assertServerSide() {
 
 function getNvidiaConfig() {
   assertServerSide();
-  const apiKey = process.env.NVIDIA_API_KEY?.trim() || "";
+  const apiKey = process.env.NVIDIA_API_KEY?.trim().replace(/^['"]|['"]$/g, "") || "";
   const baseUrl = (process.env.NVIDIA_API_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(
     /\/+$/,
     ""
@@ -146,6 +146,7 @@ export async function screenImageWithNvidia(
       performed: false,
       provider: "skipped",
       modelUsed: null,
+      errorCode: "MISSING_KEY",
       isSkinOrLesionVisible: null,
       appearsDermoscopic: null,
       imageDomain: "not_checked",
@@ -157,16 +158,36 @@ export async function screenImageWithNvidia(
     };
   }
 
+  if (!isLikelyNvidiaCredential(apiKey)) {
+    console.warn(`[DermaScan][NVIDIA] Skipping screening for module=${module}: invalid NVIDIA_API_KEY credential format.`);
+    return {
+      performed: false,
+      provider: "skipped",
+      modelUsed: model,
+      errorCode: "INVALID_KEY_FORMAT",
+      isSkinOrLesionVisible: null,
+      appearsDermoscopic: null,
+      imageDomain: "not_checked",
+      suitableForModule: null,
+      qualityIssues: [],
+      visualObservation: null,
+      reason:
+        "Server NVIDIA_API_KEY does not match an NVIDIA NIM token (expected nvapi-... or JWT). Automated VLM screening skipped; local Sharp optical checks remain active.",
+      latencyMs: null,
+    };
+  }
+
   const moduleInstruction =
     module === "disease"
       ? "Target module is Module A (Clinical/Visible Skin Condition Photography). Mark suitable_for_module=true ONLY if human skin is clearly visible, sufficiently lit/focused, and not an unrelated object, screenshot, text document, or blank image."
       : "Target module is Module B (HAM10000 Dermoscopic Skin Lesion Model). CRITICAL: HAM10000 is trained strictly on magnified dermoscopic images (dermatoscope optics, close-up pigmented/vascular lesion filling frame, often circular vignette, gel/polarized lighting, or scale markers), NOT ordinary wide-angle smartphone skin photos or unrelated scenes. Mark suitable_for_module=true ONLY if the image appears to be a close-up dermoscopic lesion capture; if it looks like an ordinary smartphone photo of skin/face/body or non-skin object, set appears_dermoscopic=false and suitable_for_module=false and explain the dermoscopic domain requirement.";
 
-  const systemPrompt = [
+  const combinedPrompt = [
     "You are an image-quality and domain-suitability screener for an educational dermatology research prototype.",
     "STRICT SAFETY RULE: You are NOT a medical classifier. Do NOT diagnose any condition, do NOT name a disease diagnosis, do NOT estimate disease probability, and do NOT prescribe or recommend treatment.",
     moduleInstruction,
-    "Return ONLY valid JSON with exact keys:",
+    `Evaluate image domain suitability and visual quality for module="${module}".`,
+    "Return ONLY valid JSON (no markdown prose) with exact keys:",
     '{ "is_skin_or_lesion_visible": boolean, "appears_dermoscopic": boolean, "image_domain": "clinical_skin" | "dermoscopic" | "non_skin" | "unclear", "quality_issues": string[], "suitable_for_module": boolean, "reason": string, "visual_observation": string }',
   ].join("\n");
 
@@ -185,14 +206,10 @@ export async function screenImageWithNvidia(
         temperature: 0.1,
         max_tokens: 350,
         messages: [
-          { role: "system", content: systemPrompt },
           {
             role: "user",
             content: [
-              {
-                type: "text",
-                text: `Evaluate image domain suitability and visual quality for module="${module}". Output strict JSON only.`,
-              },
+              { type: "text", text: combinedPrompt },
               {
                 type: "image_url",
                 image_url: {
@@ -210,17 +227,19 @@ export async function screenImageWithNvidia(
     const latencyMs = Date.now() - startedAt;
 
     if (!response.ok) {
+      console.warn(`[DermaScan][NVIDIA] HTTP ${response.status} from ${model} in ${latencyMs}ms`);
       return {
         performed: false,
         provider: "nvidia_nim",
         modelUsed: model,
+        errorCode: "HTTP_ERROR",
         isSkinOrLesionVisible: null,
         appearsDermoscopic: null,
         imageDomain: "not_checked",
         suitableForModule: null,
         qualityIssues: [],
         visualObservation: null,
-        reason: `NVIDIA suitability screening failed with HTTP ${response.status}; proceeding strictly with local quality checks.`,
+        reason: `NVIDIA suitability screening failed with HTTP ${response.status}; proceeding strictly with local optical quality checks.`,
         latencyMs,
       };
     }
@@ -236,6 +255,7 @@ export async function screenImageWithNvidia(
       performed: true,
       provider: "nvidia_nim",
       modelUsed: model,
+      errorCode: null,
       isSkinOrLesionVisible: validated.is_skin_or_lesion_visible,
       appearsDermoscopic: validated.appears_dermoscopic,
       imageDomain: validated.image_domain,
@@ -248,10 +268,14 @@ export async function screenImageWithNvidia(
   } catch (err) {
     const latencyMs = Date.now() - startedAt;
     const isTimeout = err instanceof Error && err.name === "TimeoutError";
+    console.warn(
+      `[DermaScan][NVIDIA] ${isTimeout ? "Timeout" : "Parse/Network failure"} on ${model} after ${latencyMs}ms`
+    );
     return {
       performed: false,
       provider: "nvidia_nim",
       modelUsed: model,
+      errorCode: isTimeout ? "TIMEOUT" : "PARSE_ERROR",
       isSkinOrLesionVisible: null,
       appearsDermoscopic: null,
       imageDomain: "not_checked",

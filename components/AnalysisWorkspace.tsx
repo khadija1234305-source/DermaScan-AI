@@ -23,13 +23,25 @@ interface AnalysisWorkspaceProps {
   module: AnalysisModule;
 }
 
-interface HealthModuleSummary {
-  ready: boolean;
-  status: string;
-  details: string;
+interface HealthResponseSummary {
+  nvidiaApi?: {
+    configured: boolean;
+    keyFormatValid?: boolean;
+    reachable: boolean;
+    error?: string | null;
+  };
+  modules?: Record<
+    AnalysisModule,
+    {
+      ready: boolean;
+      status: string;
+      details: string;
+    }
+  >;
 }
 
 const MAX_CLIENT_BYTES = 4 * 1024 * 1024;
+const AUTO_COMPRESS_THRESHOLD_BYTES = 3.2 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 const MODULE_META = {
@@ -37,11 +49,11 @@ const MODULE_META = {
     badge: "Module A • Clinical Skin Condition Baseline",
     title: "Skin Disease Image Analysis",
     subtitle:
-      "Independent 5-class educational architecture targeting Acne, Eczema, Psoriasis, Rosacea, and Unclassified skin presentations.",
+      "Independent 5-class educational architecture targeting Acne, Eczema, Psoriasis, Rosacea, and Unclassified (with Unable to Assess fallback).",
     endpoint: "/api/analyze/disease",
     classes: ["Acne", "Eczema", "Psoriasis", "Rosacea", "Unclassified"],
     domainNote:
-      "Upload clear, well-lit visible skin photographs. Images are processed in memory with EXIF metadata stripped and never stored.",
+      "Upload clear, well-lit visible skin photographs. Large smartphone photos are optimized automatically before upload, EXIF metadata is stripped, and images are never saved.",
     icon: Sparkles,
     accentClass: "from-teal-600 to-teal-700",
     pillClass: "bg-teal-50 text-teal-700 ring-teal-200",
@@ -54,12 +66,51 @@ const MODULE_META = {
     endpoint: "/api/analyze/lesion",
     classes: ["MEL", "NV", "BCC", "AKIEC", "BKL", "DF", "VASC"],
     domainNote:
-      "CRITICAL DOMAIN WARNING: HAM10000 contains magnified dermoscopic images and must NOT be presented as trained for ordinary smartphone skin photographs.",
+      "Dermoscopic Domain Notice: HAM10000 contains magnified dermoscopic images and must not be presented as trained for ordinary smartphone skin photographs.",
     icon: Microscope,
     accentClass: "from-violet-600 to-teal-600",
     pillClass: "bg-violet-50 text-violet-700 ring-violet-200",
   },
 } as const;
+
+async function optimizeOversizedImage(selected: File): Promise<File> {
+  if (selected.size <= AUTO_COMPRESS_THRESHOLD_BYTES) {
+    return selected;
+  }
+
+  const bitmapUrl = URL.createObjectURL(selected);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not decode image for optimization."));
+      el.src = bitmapUrl;
+    });
+
+    const maxDim = 1600;
+    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const targetW = Math.max(128, Math.round(img.width * scale));
+    const targetH = Math.max(128, Math.round(img.height * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return selected;
+
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), "image/jpeg", 0.9)
+    );
+    if (!blob) return selected;
+
+    const cleanName = selected.name.replace(/\.[^.]+$/, "") + ".jpg";
+    return new File([blob], cleanName, { type: "image/jpeg" });
+  } finally {
+    URL.revokeObjectURL(bitmapUrl);
+  }
+}
 
 export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
   const meta = MODULE_META[module];
@@ -69,20 +120,18 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [optimizationNote, setOptimizationNote] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<AnalysisResponsePayload | null>(null);
-  const [moduleHealth, setModuleHealth] = useState<HealthModuleSummary | null>(null);
-  const [nvidiaReachable, setNvidiaReachable] = useState<boolean | null>(null);
+  const [health, setHealth] = useState<HealthResponseSummary | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     fetch("/api/health", { cache: "no-store" })
       .then((res) => res.json())
-      .then((data) => {
-        if (cancelled) return;
-        setModuleHealth(data?.modules?.[module] ?? null);
-        setNvidiaReachable(Boolean(data?.nvidiaApi?.reachable));
+      .then((data: HealthResponseSummary) => {
+        if (!cancelled) setHealth(data);
       })
       .catch(() => {
         // Ignore transient health check failure
@@ -92,18 +141,22 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
     };
   }, [module]);
 
-  function handleSelectedFile(selected: File | null) {
+  const moduleHealth = health?.modules?.[module] ?? null;
+  const nvidiaReachable = health ? Boolean(health.nvidiaApi?.reachable) : null;
+
+  async function handleSelectedFile(rawSelected: File | null) {
     setApiError(null);
     setResult(null);
+    setOptimizationNote(null);
 
-    if (!selected) {
+    if (!rawSelected) {
       setFile(null);
       setPreviewUrl(null);
       setValidationError(null);
       return;
     }
 
-    if (!ALLOWED_TYPES.has(selected.type)) {
+    if (!ALLOWED_TYPES.has(rawSelected.type)) {
       setValidationError(
         "Unsupported file format. Please upload a JPEG, PNG, or WebP image."
       );
@@ -112,9 +165,23 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
       return;
     }
 
-    if (selected.size > MAX_CLIENT_BYTES) {
+    let preparedFile = rawSelected;
+    if (rawSelected.size > AUTO_COMPRESS_THRESHOLD_BYTES) {
+      try {
+        preparedFile = await optimizeOversizedImage(rawSelected);
+        if (preparedFile.size < rawSelected.size) {
+          setOptimizationNote(
+            `Optimized high-resolution upload from ${(rawSelected.size / (1024 * 1024)).toFixed(1)} MB to ${(preparedFile.size / (1024 * 1024)).toFixed(1)} MB for fast serverless transfer.`
+          );
+        }
+      } catch {
+        // Fall through to size check below
+      }
+    }
+
+    if (preparedFile.size > MAX_CLIENT_BYTES) {
       setValidationError(
-        `File size (${(selected.size / (1024 * 1024)).toFixed(2)} MB) exceeds the 4.0 MB limit.`
+        `File size (${(preparedFile.size / (1024 * 1024)).toFixed(2)} MB) exceeds the 4.0 MB limit.`
       );
       setFile(null);
       setPreviewUrl(null);
@@ -122,7 +189,7 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
     }
 
     setValidationError(null);
-    setFile(selected);
+    setFile(preparedFile);
 
     const reader = new FileReader();
     reader.onload = () => {
@@ -130,17 +197,17 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
         setPreviewUrl(reader.result);
       }
     };
-    reader.readAsDataURL(selected);
+    reader.readAsDataURL(preparedFile);
   }
 
   function onFileInputChange(e: ChangeEvent<HTMLInputElement>) {
-    handleSelectedFile(e.target.files?.[0] ?? null);
+    void handleSelectedFile(e.target.files?.[0] ?? null);
   }
 
   function onDrop(e: DragEvent<HTMLLabelElement>) {
     e.preventDefault();
     setDragActive(false);
-    handleSelectedFile(e.dataTransfer.files?.[0] ?? null);
+    void handleSelectedFile(e.dataTransfer.files?.[0] ?? null);
   }
 
   async function handleAnalyze() {
@@ -163,7 +230,6 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
 
       const data = await response.json();
 
-      // 200 (classified / unable_to_assess) and 503 (model_unavailable) both carry structured payload
       if (response.ok || (response.status === 503 && data?.assessmentStatus === "model_unavailable")) {
         const payload = data as AnalysisResponsePayload;
         setResult(payload);
@@ -184,7 +250,7 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
 
   return (
     <div className="surface-grid min-h-[calc(100vh-12rem)] py-10 sm:py-12">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 space-y-8">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 space-y-7">
         {/* Header */}
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div className="space-y-2.5 max-w-3xl">
@@ -220,14 +286,14 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
                 <span className="text-sm font-semibold text-slate-500">Checking...</span>
               ) : moduleHealth.ready ? (
                 <>
-                  <CheckCircle2 className="h-4 w-4 text-teal-600" />
+                  <CheckCircle2 className="h-4 w-4 text-teal-600 shrink-0" />
                   <span className="text-sm font-semibold text-teal-700">Weights Loaded</span>
                 </>
               ) : (
                 <>
-                  <AlertTriangle className="h-4 w-4 text-violet-600" />
+                  <AlertTriangle className="h-4 w-4 text-violet-600 shrink-0" />
                   <span className="text-sm font-semibold text-violet-800">
-                    Not Ready (Awaiting ONNX Weights)
+                    Awaiting Trained ONNX Weights
                   </span>
                 </>
               )}
@@ -241,16 +307,18 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
                 <span className="text-sm font-semibold text-slate-500">Checking...</span>
               ) : nvidiaReachable ? (
                 <>
-                  <CheckCircle2 className="h-4 w-4 text-teal-600" />
+                  <CheckCircle2 className="h-4 w-4 text-teal-600 shrink-0" />
                   <span className="text-sm font-semibold text-teal-700">
                     Server-Side API Connected
                   </span>
                 </>
               ) : (
                 <>
-                  <AlertTriangle className="h-4 w-4 text-amber-600" />
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
                   <span className="text-sm font-semibold text-amber-800">
-                    Fallback (Local Sharp Checks)
+                    {health?.nvidiaApi?.configured && health.nvidiaApi.keyFormatValid === false
+                      ? "Invalid NVIDIA Key Format (Fallback Active)"
+                      : "Fallback (Local Sharp Checks)"}
                   </span>
                 </>
               )}
@@ -273,6 +341,7 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
         </div>
 
         <MedicalDisclaimerBanner
+          compact
           domainWarning={module === "lesion" ? meta.domainNote : undefined}
         />
 
@@ -308,7 +377,7 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
                 Click to browse or drag & drop an image here
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                JPEG, PNG, or WebP • Max 4.0 MB • Min 128×128 px
+                JPEG, PNG, or WebP • Auto-optimizes large mobile photos • Min 128×128 px
               </p>
               <input
                 id="skin-upload-input"
@@ -318,6 +387,12 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
                 className="sr-only"
               />
             </label>
+
+            {optimizationNote && (
+              <div className="rounded-xl border border-teal-200 bg-teal-50/60 px-4 py-2.5 text-xs text-teal-900">
+                {optimizationNote}
+              </div>
+            )}
 
             {validationError && (
               <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
@@ -342,7 +417,7 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
                 {loading ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Running Pipeline...
+                    Analyzing...
                   </>
                 ) : (
                   <>
@@ -361,7 +436,7 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
               {file && (
                 <button
                   type="button"
-                  onClick={() => handleSelectedFile(null)}
+                  onClick={() => void handleSelectedFile(null)}
                   className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -404,7 +479,6 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
         {/* Result Area */}
         {result && (
           <section className="space-y-4 pt-2" aria-live="polite">
-            <h2 className="text-2xl font-bold text-slate-900">3. Analysis Output</h2>
             <AnalysisResultCard payload={result} imagePreviewUrl={previewUrl} />
           </section>
         )}

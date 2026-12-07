@@ -54,6 +54,10 @@ export async function handleModuleAnalyzeRequest(
         ? await analyzeSkinDiseaseImage(validatedFile.buffer, validatedFile.sizeBytes)
         : await analyzeSkinLesionImage(validatedFile.buffer, validatedFile.sizeBytes);
 
+    console.info(
+      `[DermaScan][API] requestId=${result.requestId} module=${module} status=${result.assessmentStatus} availability=${result.moduleAvailability} screening=${result.screening.performed ? "ok" : result.screening.errorCode ?? "skipped"}`
+    );
+
     const status = result.assessmentStatus === "model_unavailable" ? 503 : 200;
 
     return NextResponse.json(result, {

@@ -15,6 +15,16 @@ import type { InferenceBackendResult } from "./onnx-runner";
 const MIN_TOP_SCORE = 0.45;
 const MAX_NORMALIZED_ENTROPY = 0.88;
 
+function looksLikeProbabilityDistribution(scores: number[]): boolean {
+  if (scores.length === 0) return false;
+  let sum = 0;
+  for (const s of scores) {
+    if (s < 0 || s > 1) return false;
+    sum += s;
+  }
+  return Math.abs(sum - 1.0) < 1e-3;
+}
+
 function softmax(logits: number[]): number[] {
   const maxLogit = Math.max(...logits);
   const exps = logits.map((v) => Math.exp(v - maxLogit));
@@ -167,7 +177,10 @@ export function buildValidatedPredictionResponse(params: {
     };
   }
 
-  const normalizedScores = inference.scoresAreProbabilities
+  const alreadyProbabilities =
+    inference.scoresAreProbabilities || looksLikeProbabilityDistribution(inference.rawScores);
+
+  const normalizedScores = alreadyProbabilities
     ? inference.rawScores
     : softmax(inference.rawScores);
 

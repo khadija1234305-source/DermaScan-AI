@@ -1,4 +1,4 @@
-import { AlertTriangle } from "lucide-react";
+import { Info, ShieldAlert } from "lucide-react";
 
 interface MedicalDisclaimerBannerProps {
   compact?: boolean;
@@ -10,30 +10,29 @@ export function MedicalDisclaimerBanner({
   domainWarning,
 }: MedicalDisclaimerBannerProps) {
   return (
-    <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 sm:p-5 text-amber-950 shadow-xs">
-      <div className="flex items-start gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
-          <AlertTriangle className="h-5 w-5" />
-        </div>
-        <div className="space-y-1.5 text-sm">
-          <p className="font-semibold text-amber-900">
-            Academic Educational Prototype — Not for Clinical Diagnosis
-          </p>
-          {!compact && (
-            <p className="text-amber-900/90 leading-relaxed">
-              DermaScan AI does not provide a medical diagnosis, prescribe treatments, or
-              reassure against malignancy. Model scores (when weights are loaded) are raw
-              mathematical outputs, not disease probabilities. Consult a board-certified
-              dermatologist for any concerning, changing, or symptomatic skin finding.
-            </p>
-          )}
-          {domainWarning && (
-            <p className="rounded-xl bg-white/80 border border-amber-200/80 px-3 py-2 text-xs font-medium text-amber-900">
-              {domainWarning}
-            </p>
-          )}
+    <div className="space-y-3">
+      <div className="rounded-2xl border border-slate-200/90 bg-slate-50/80 px-4 py-3 text-slate-700">
+        <div className="flex items-start gap-2.5">
+          <Info className="h-4 w-4 shrink-0 text-teal-700 mt-0.5" />
+          <div className="text-xs leading-relaxed">
+            <span className="font-semibold text-slate-900">
+              Educational Research Notice:
+            </span>{" "}
+            {compact
+              ? "DermaScan AI is an academic research prototype, not a medical diagnostic device. Consult a board-certified dermatologist for clinical evaluation."
+              : "DermaScan AI is an academic educational research prototype and is not a medical diagnostic device. It does not confirm diagnoses, prescribe treatment, or replace evaluation by a qualified dermatologist."}
+          </div>
         </div>
       </div>
+
+      {domainWarning && (
+        <div className="rounded-2xl border border-violet-200 bg-violet-50/70 px-4 py-3 text-violet-950">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="h-4 w-4 shrink-0 text-violet-700 mt-0.5" />
+            <p className="text-xs font-medium leading-relaxed">{domainWarning}</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

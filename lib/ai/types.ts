@@ -76,6 +76,7 @@ export interface ImageScreeningResult {
   performed: boolean;
   provider: "nvidia_nim" | "skipped";
   modelUsed: string | null;
+  errorCode: "MISSING_KEY" | "INVALID_KEY_FORMAT" | "HTTP_ERROR" | "TIMEOUT" | "PARSE_ERROR" | null;
   isSkinOrLesionVisible: boolean | null;
   appearsDermoscopic: boolean | null;
   imageDomain: "clinical_skin" | "dermoscopic" | "non_skin" | "unclear" | "not_checked";

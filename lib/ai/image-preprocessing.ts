@@ -175,3 +175,23 @@ export async function preprocessSkinImage(
     quality,
   };
 }
+
+/**
+ * Converts a [1, 3, H, W] NCHW Float32Array into [1, H, W, 3] NHWC layout
+ * for TensorFlow/Keras MobileNetV2 ONNX models exported with channels-last inputs.
+ */
+export function convertNchwToNhwc(
+  nchw: Float32Array,
+  height = TARGET_SIZE,
+  width = TARGET_SIZE
+): Float32Array {
+  const pixelCount = height * width;
+  const nhwc = new Float32Array(3 * pixelCount);
+  for (let i = 0; i < pixelCount; i++) {
+    const dst = i * 3;
+    nhwc[dst] = nchw[i];
+    nhwc[dst + 1] = nchw[pixelCount + i];
+    nhwc[dst + 2] = nchw[2 * pixelCount + i];
+  }
+  return nhwc;
+}

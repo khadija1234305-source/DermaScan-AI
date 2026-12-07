@@ -31,9 +31,9 @@ export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
-      <div className="bg-gradient-to-r from-teal-700 via-teal-600 to-violet-700 text-white text-xs py-1.5 px-4 text-center font-medium">
-        Academic Educational Research Prototype — Not a Medical Diagnostic Device. Always consult a qualified dermatologist.
+    <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
+      <div className="border-b border-slate-100 bg-slate-50/90 text-slate-600 text-[11px] py-1 px-4 text-center font-medium">
+        Academic Educational Research Prototype — Not a Medical Diagnostic Device
       </div>
       <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">
         <Link href="/" className="flex items-center gap-2.5 group">

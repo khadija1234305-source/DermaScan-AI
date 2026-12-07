@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { convertNchwToNhwc } from "./image-preprocessing";
 import type { AnalysisModule, ModuleAvailabilityStatus } from "./types";
 
 export interface InferenceBackendResult {
@@ -13,6 +14,7 @@ export interface InferenceBackendResult {
 type OnnxSession = {
   inputNames: readonly string[];
   outputNames: readonly string[];
+  inputMetadata?: Array<{ dimensions?: readonly (number | string)[] }>;
   run(feeds: Record<string, unknown>): Promise<Record<string, { data: Float32Array | number[] }>>;
 };
 
@@ -42,6 +44,18 @@ function getExternalInferenceUrl(module: AnalysisModule): string | null {
       ? process.env.DISEASE_INFERENCE_URL?.trim()
       : process.env.LESION_INFERENCE_URL?.trim();
   return url || null;
+}
+
+function resolveExpectedLayout(session: OnnxSession): "NCHW" | "NHWC" {
+  const envLayout = process.env.MODEL_TENSOR_LAYOUT?.trim().toUpperCase();
+  if (envLayout === "NHWC" || envLayout === "NCHW") {
+    return envLayout;
+  }
+  const dims = session.inputMetadata?.[0]?.dimensions;
+  if (Array.isArray(dims) && dims.length === 4 && Number(dims[3]) === 3) {
+    return "NHWC";
+  }
+  return "NCHW";
 }
 
 export function getModuleAvailability(module: AnalysisModule): {
@@ -126,6 +140,7 @@ async function runExternalInference(
     });
 
     if (!res.ok) {
+      console.warn(`[DermaScan][Inference] External ${module} service returned HTTP ${res.status}`);
       return {
         available: false,
         availabilityStatus: "model_not_loaded",
@@ -160,6 +175,7 @@ async function runExternalInference(
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown external inference error";
+    console.warn(`[DermaScan][Inference] External ${module} service error: ${message}`);
     return {
       available: false,
       availabilityStatus: "model_not_loaded",
@@ -173,6 +189,7 @@ async function runExternalInference(
 /**
  * Executes trained MobileNetV2 ONNX inference locally via onnxruntime-node
  * or delegates to a configured external inference endpoint.
+ * Automatically adapts NCHW vs NHWC tensor layout for PyTorch or TF/Keras ONNX exports.
  * NEVER fabricates predictions or scores when weights are missing.
  */
 export async function runClassifierInference(
@@ -187,6 +204,9 @@ export async function runClassifierInference(
 
   const modelPath = getConfiguredModelPath(module);
   if (!fs.existsSync(/*turbopackIgnore: true*/ modelPath)) {
+    console.info(
+      `[DermaScan][Inference] module=${module} status=model_not_loaded missing=${path.basename(modelPath)}`
+    );
     return {
       available: false,
       availabilityStatus: "model_not_loaded",
@@ -195,7 +215,7 @@ export async function runClassifierInference(
       unavailableReason:
         `The ${module === "disease" ? "Skin Disease" : "HAM10000 Skin Lesion"} MobileNetV2 ONNX model ` +
         `is not deployed yet (${path.basename(modelPath)} not found, and no external inference URL is configured). ` +
-        `Image preprocessing and suitability screening ran normally, and no fabricated predictions were generated.`,
+        `Image preprocessing ran normally, and no fabricated predictions were generated.`,
     };
   }
 
@@ -208,7 +228,12 @@ export async function runClassifierInference(
       throw new Error("ONNX model is missing expected input or output tensor bindings.");
     }
 
-    const inputTensor = new ort.Tensor("float32", tensorData, tensorShape);
+    const layout = resolveExpectedLayout(session);
+    const finalData = layout === "NHWC" ? convertNchwToNhwc(tensorData) : tensorData;
+    const finalShape: [number, number, number, number] =
+      layout === "NHWC" ? [1, 224, 224, 3] : tensorShape;
+
+    const inputTensor = new ort.Tensor("float32", finalData, finalShape);
     const outputs = await session.run({ [inputName]: inputTensor });
     const outputTensor = outputs[outputName];
     if (!outputTensor?.data) {
@@ -224,6 +249,7 @@ export async function runClassifierInference(
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown ONNX execution error";
+    console.error(`[DermaScan][Inference] ONNX error on module=${module}: ${message}`);
     return {
       available: false,
       availabilityStatus: "model_not_loaded",

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import sharp from "sharp";
-import { preprocessSkinImage, ImagePreprocessingError } from "../lib/ai/image-preprocessing";
+import { preprocessSkinImage, ImagePreprocessingError, convertNchwToNhwc } from "../lib/ai/image-preprocessing";
 import { getModelMetadata, MEDICAL_DISCLAIMER_TEXT } from "../lib/ai/model-metadata";
 import { buildValidatedPredictionResponse } from "../lib/ai/prediction-validator";
 import { checkRateLimit } from "../lib/security/rate-limit";
@@ -96,6 +96,7 @@ test("prediction validator never fabricates predictions when ONNX model is unava
       performed: true,
       provider: "nvidia_nim",
       modelUsed: "google/gemma-3-12b-it",
+      errorCode: null,
       isSkinOrLesionVisible: true,
       appearsDermoscopic: false,
       imageDomain: "clinical_skin",
@@ -133,6 +134,7 @@ test("prediction validator returns unable_to_assess when non-dermoscopic image h
       performed: true,
       provider: "nvidia_nim",
       modelUsed: "google/gemma-3-12b-it",
+      errorCode: null,
       isSkinOrLesionVisible: true,
       appearsDermoscopic: false,
       imageDomain: "clinical_skin",
@@ -168,6 +170,7 @@ test("prediction validator classifies cleanly when valid ONNX logits pass thresh
       performed: false,
       provider: "skipped",
       modelUsed: null,
+      errorCode: null,
       isSkinOrLesionVisible: null,
       appearsDermoscopic: null,
       imageDomain: "not_checked",
@@ -200,4 +203,50 @@ test("rate limiter enforces sliding window limit", () => {
   const blocked = checkRateLimit(id);
   assert.equal(blocked.allowed, false);
   assert.ok(blocked.retryAfterSeconds >= 1);
+});
+
+test("convertNchwToNhwc preserves RGB channel order for Keras/TF ONNX models", () => {
+  const nchw = new Float32Array([
+    1, 2, 3, 4, // R (2x2)
+    5, 6, 7, 8, // G
+    9, 10, 11, 12, // B
+  ]);
+  const nhwc = convertNchwToNhwc(nchw, 2, 2);
+  assert.deepEqual(Array.from(nhwc), [1, 5, 9, 2, 6, 10, 3, 7, 11, 4, 8, 12]);
+});
+
+test("prediction validator preserves already-normalized softmax probabilities without double-softmaxing", async () => {
+  const pngBuffer = await createSampleRgbPng(256, 256);
+  const preprocessed = await preprocessSkinImage(pngBuffer, pngBuffer.length);
+
+  const response = buildValidatedPredictionResponse({
+    requestId: "test-req-probs",
+    module: "disease",
+    quality: preprocessed.quality,
+    screening: {
+      performed: false,
+      provider: "skipped",
+      modelUsed: null,
+      errorCode: null,
+      isSkinOrLesionVisible: null,
+      appearsDermoscopic: null,
+      imageDomain: "not_checked",
+      suitableForModule: null,
+      qualityIssues: [],
+      visualObservation: null,
+      reason: "Skipped in unit test",
+      latencyMs: null,
+    },
+    inference: {
+      available: true,
+      availabilityStatus: "ready_local_onnx",
+      rawScores: [0.02, 0.03, 0.91, 0.02, 0.02],
+      scoresAreProbabilities: false,
+      unavailableReason: null,
+    },
+  });
+
+  assert.equal(response.assessmentStatus, "classified");
+  assert.equal(response.predictedClass?.code, "Psoriasis");
+  assert.equal(response.modelScore, 0.91);
 });
