@@ -1,0 +1,87 @@
+import { NextRequest, NextResponse } from "next/server";
+import { analyzeSkinDiseaseImage } from "@/lib/ai/disease-classifier";
+import { ImagePreprocessingError } from "@/lib/ai/image-preprocessing";
+import { analyzeSkinLesionImage } from "@/lib/ai/lesion-classifier";
+import type { AnalysisModule } from "@/lib/ai/types";
+import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import {
+  UploadValidationError,
+  validateUploadedImageFile,
+} from "@/lib/security/upload-validation";
+
+export async function handleModuleAnalyzeRequest(
+  request: NextRequest,
+  module: AnalysisModule
+): Promise<NextResponse> {
+  const clientIp = getClientIp(request.headers);
+  const rateLimit = checkRateLimit(`${module}:${clientIp}`);
+
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      {
+        error: "Rate limit exceeded. Please wait before submitting another analysis request.",
+        code: "RATE_LIMIT_EXCEEDED",
+        retryAfterSeconds: rateLimit.retryAfterSeconds,
+      },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rateLimit.retryAfterSeconds),
+          "X-RateLimit-Limit": String(rateLimit.limit),
+          "X-RateLimit-Remaining": "0",
+        },
+      }
+    );
+  }
+
+  let formData: FormData;
+  try {
+    formData = await request.formData();
+  } catch {
+    return NextResponse.json(
+      {
+        error: "Request body must be valid multipart/form-data containing an 'image' field.",
+        code: "INVALID_FORM_DATA",
+      },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const validatedFile = await validateUploadedImageFile(formData.get("image"));
+    const result =
+      module === "disease"
+        ? await analyzeSkinDiseaseImage(validatedFile.buffer, validatedFile.sizeBytes)
+        : await analyzeSkinLesionImage(validatedFile.buffer, validatedFile.sizeBytes);
+
+    const status = result.assessmentStatus === "model_unavailable" ? 503 : 200;
+
+    return NextResponse.json(result, {
+      status,
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
+        "X-RateLimit-Limit": String(rateLimit.limit),
+        "X-RateLimit-Remaining": String(rateLimit.remaining),
+      },
+    });
+  } catch (error) {
+    if (error instanceof UploadValidationError || error instanceof ImagePreprocessingError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: error.code,
+        },
+        { status: error.statusCode }
+      );
+    }
+
+    // Safe error response: never expose internal stack traces or environment details
+    return NextResponse.json(
+      {
+        error: "Unable to process analysis request due to an internal server error.",
+        code: "INTERNAL_ERROR",
+      },
+      { status: 500 }
+    );
+  }
+}
