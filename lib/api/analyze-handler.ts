@@ -55,10 +55,17 @@ export async function handleModuleAnalyzeRequest(
         : await analyzeSkinLesionImage(validatedFile.buffer, validatedFile.sizeBytes);
 
     console.info(
-      `[DermaScan][API] requestId=${result.requestId} module=${module} status=${result.assessmentStatus} availability=${result.moduleAvailability} screening=${result.screening.performed ? "ok" : result.screening.errorCode ?? "skipped"}`
+      `[DermaScan][API] requestId=${result.requestId} module=${module} status=${result.assessmentStatus} nvidiaError=${result.nvidiaAnalysis.errorCode ?? "none"}`
     );
 
-    const status = result.assessmentStatus === "model_unavailable" ? 503 : 200;
+    const status =
+      result.assessmentStatus === "api_error"
+        ? result.nvidiaAnalysis.errorCode === "RATE_LIMITED"
+          ? 429
+          : result.nvidiaAnalysis.errorCode === "TIMEOUT"
+          ? 504
+          : 502
+        : 200;
 
     return NextResponse.json(result, {
       status,
@@ -79,7 +86,6 @@ export async function handleModuleAnalyzeRequest(
       );
     }
 
-    // Safe error response: never expose internal stack traces or environment details
     return NextResponse.json(
       {
         error: "Unable to process analysis request due to an internal server error.",

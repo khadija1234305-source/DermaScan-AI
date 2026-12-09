@@ -1,22 +1,13 @@
-import { getModelMetadata } from "./model-metadata";
-import { getModuleAvailability } from "./onnx-runner";
+import { getModuleMetadata } from "./model-metadata";
 import { executeModuleAnalysis } from "./run-analysis-pipeline";
-import type { AnalysisResponsePayload, ClassifierModelMetadata } from "./types";
+import type { AnalysisResponsePayload, ModuleMetadata } from "./types";
 
 /**
- * Module A: Independent Skin Disease Classifier
- * Target classes: Acne, Eczema, Psoriasis, Rosacea, Unclassified
+ * Module A: Skin Disease Visual Analysis
+ * Target categories: Acne, Eczema, Psoriasis, Rosacea, Unable to assess
  */
-export function getDiseaseModuleMetadata(): ClassifierModelMetadata {
-  const availability = getModuleAvailability("disease");
-  const status =
-    availability.status === "ready_local_onnx"
-      ? "onnx_weights_loaded"
-      : availability.status === "ready_external_service"
-      ? "external_inference_configured"
-      : "awaiting_trained_weights";
-
-  return getModelMetadata("disease", status);
+export function getDiseaseModuleMetadata(): ModuleMetadata {
+  return getModuleMetadata("disease");
 }
 
 export async function analyzeSkinDiseaseImage(

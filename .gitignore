@@ -39,15 +39,3 @@ yarn-error.log*
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts
-
-# Large ML model weights and datasets (do not commit to GitHub)
-/models/*.onnx
-/models/*.bin
-/models/*.pb
-/models/*.h5
-/models/*.keras
-/models/*.pt
-/models/*.pth
-/datasets/
-/data/
-!/models/README.md

@@ -1,7 +1,6 @@
 import sharp from "sharp";
 import type { ImageQualityMetrics, PreprocessedImageResult } from "./types";
 
-const TARGET_SIZE = 224;
 const MIN_DIMENSION_PX = 128;
 const MAX_ASPECT_RATIO = 3.5;
 
@@ -45,9 +44,8 @@ function computeSharpnessProxy(gray: Uint8Array, width: number, height: number):
 }
 
 /**
- * Validates, strips EXIF/metadata, inspects basic optical quality, and prepares:
- * 1) A sanitized JPEG preview buffer (max 768px) for server-side suitability screening
- * 2) A [1, 3, 224, 224] NCHW Float32Array normalized to [-1, 1] for MobileNetV2 ONNX models
+ * Validates, strips EXIF/metadata, inspects basic optical quality, and produces
+ * a sanitized JPEG buffer (max 1024px) for secure server-side Vision API analysis.
  */
 export async function preprocessSkinImage(
   inputBuffer: Buffer,
@@ -80,15 +78,14 @@ export async function preprocessSkinImage(
   const qualityWarnings: string[] = [];
   if (aspectRatio > MAX_ASPECT_RATIO) {
     qualityWarnings.push(
-      `Extreme aspect ratio (${aspectRatio}:1) may crop critical lesion context during 1:1 resizing.`
+      `Extreme aspect ratio (${aspectRatio}:1) may obscure surrounding skin context.`
     );
   }
 
   // Strip all EXIF/XMP/IPTC metadata and auto-orient using Sharp pipeline
   const orientedPipeline = sharp(inputBuffer).rotate();
 
-  // Compute channel stats and downsampled grayscale sharpness
-  const [stats, grayRaw, sanitizedJpegBuffer, rgb224Raw] = await Promise.all([
+  const [stats, grayRaw, sanitizedJpegBuffer] = await Promise.all([
     orientedPipeline.clone().removeAlpha().stats(),
     orientedPipeline
       .clone()
@@ -98,14 +95,8 @@ export async function preprocessSkinImage(
       .toBuffer({ resolveWithObject: true }),
     orientedPipeline
       .clone()
-      .resize(768, 768, { fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 88, mozjpeg: true })
-      .toBuffer(),
-    orientedPipeline
-      .clone()
-      .removeAlpha()
-      .resize(TARGET_SIZE, TARGET_SIZE, { fit: "cover", position: "centre" })
-      .raw()
+      .resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 85, mozjpeg: true })
       .toBuffer(),
   ]);
 
@@ -144,16 +135,6 @@ export async function preprocessSkinImage(
     contrastStd >= 10 &&
     sharpnessProxy >= 25;
 
-  // Convert HWC uint8 [224, 224, 3] to NCHW float32 [1, 3, 224, 224] in [-1, 1]
-  const pixelCount = TARGET_SIZE * TARGET_SIZE;
-  const tensorData = new Float32Array(3 * pixelCount);
-  for (let i = 0; i < pixelCount; i++) {
-    const src = i * 3;
-    tensorData[i] = rgb224Raw[src] / 127.5 - 1.0;
-    tensorData[pixelCount + i] = rgb224Raw[src + 1] / 127.5 - 1.0;
-    tensorData[2 * pixelCount + i] = rgb224Raw[src + 2] / 127.5 - 1.0;
-  }
-
   const quality: ImageQualityMetrics = {
     width,
     height,
@@ -170,28 +151,6 @@ export async function preprocessSkinImage(
 
   return {
     sanitizedJpegBuffer,
-    tensorData,
-    tensorShape: [1, 3, TARGET_SIZE, TARGET_SIZE],
     quality,
   };
-}
-
-/**
- * Converts a [1, 3, H, W] NCHW Float32Array into [1, H, W, 3] NHWC layout
- * for TensorFlow/Keras MobileNetV2 ONNX models exported with channels-last inputs.
- */
-export function convertNchwToNhwc(
-  nchw: Float32Array,
-  height = TARGET_SIZE,
-  width = TARGET_SIZE
-): Float32Array {
-  const pixelCount = height * width;
-  const nhwc = new Float32Array(3 * pixelCount);
-  for (let i = 0; i < pixelCount; i++) {
-    const dst = i * 3;
-    nhwc[dst] = nchw[i];
-    nhwc[dst + 1] = nchw[pixelCount + i];
-    nhwc[dst + 2] = nchw[2 * pixelCount + i];
-  }
-  return nhwc;
 }

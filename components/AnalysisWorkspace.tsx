@@ -28,14 +28,16 @@ interface HealthResponseSummary {
     configured: boolean;
     keyFormatValid?: boolean;
     reachable: boolean;
+    visionModel?: string;
+    visionModelAvailable?: boolean;
     error?: string | null;
   };
   modules?: Record<
     AnalysisModule,
     {
       ready: boolean;
-      status: string;
-      details: string;
+      provider: string;
+      classes: string[];
     }
   >;
 }
@@ -46,12 +48,12 @@ const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 const MODULE_META = {
   disease: {
-    badge: "Module A • Clinical Skin Condition Baseline",
+    badge: "Module A • Skin Disease Analysis",
     title: "Skin Disease Image Analysis",
     subtitle:
-      "Independent 5-class educational architecture targeting Acne, Eczema, Psoriasis, Rosacea, and Unclassified (with Unable to Assess fallback).",
+      "Server-side NVIDIA Vision API analysis targeting educational visual patterns: Acne, Eczema, Psoriasis, Rosacea, or Unable to assess.",
     endpoint: "/api/analyze/disease",
-    classes: ["Acne", "Eczema", "Psoriasis", "Rosacea", "Unclassified"],
+    classes: ["Acne", "Eczema", "Psoriasis", "Rosacea", "Unable to assess"],
     domainNote:
       "Upload clear, well-lit visible skin photographs. Large smartphone photos are optimized automatically before upload, EXIF metadata is stripped, and images are never saved.",
     icon: Sparkles,
@@ -59,14 +61,14 @@ const MODULE_META = {
     pillClass: "bg-teal-50 text-teal-700 ring-teal-200",
   },
   lesion: {
-    badge: "Module B • HAM10000 Dermoscopic Research Baseline",
-    title: "Dermoscopic Skin Lesion Analysis",
+    badge: "Module B • Skin Lesion Analysis",
+    title: "Skin Lesion Image Analysis",
     subtitle:
-      "Independent 7-class HAM10000 architecture targeting MEL, NV, BCC, AKIEC, BKL, DF, and VASC dermoscopic lesion categories.",
+      "Server-side NVIDIA Vision API analysis covering educational pigmented/vascular lesion references: MEL, NV, BCC, AKIEC, BKL, DF, VASC.",
     endpoint: "/api/analyze/lesion",
     classes: ["MEL", "NV", "BCC", "AKIEC", "BKL", "DF", "VASC"],
     domainNote:
-      "Dermoscopic Domain Notice: HAM10000 contains magnified dermoscopic images and must not be presented as trained for ordinary smartphone skin photographs.",
+      "Dermoscopic Context Notice: Clinical lesion evaluation requires dermatoscope optics and biopsy when indicated; smartphone photography cannot replace dermoscopy.",
     icon: Microscope,
     accentClass: "from-violet-600 to-teal-600",
     pillClass: "bg-violet-50 text-violet-700 ring-violet-200",
@@ -141,7 +143,6 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
     };
   }, [module]);
 
-  const moduleHealth = health?.modules?.[module] ?? null;
   const nvidiaReachable = health ? Boolean(health.nvidiaApi?.reachable) : null;
 
   async function handleSelectedFile(rawSelected: File | null) {
@@ -171,7 +172,7 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
         preparedFile = await optimizeOversizedImage(rawSelected);
         if (preparedFile.size < rawSelected.size) {
           setOptimizationNote(
-            `Optimized high-resolution upload from ${(rawSelected.size / (1024 * 1024)).toFixed(1)} MB to ${(preparedFile.size / (1024 * 1024)).toFixed(1)} MB for fast serverless transfer.`
+            `Optimized high-resolution upload from ${(rawSelected.size / (1024 * 1024)).toFixed(1)} MB to ${(preparedFile.size / (1024 * 1024)).toFixed(1)} MB.`
           );
         }
       } catch {
@@ -230,7 +231,7 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
 
       const data = await response.json();
 
-      if (response.ok || (response.status === 503 && data?.assessmentStatus === "model_unavailable")) {
+      if (response.ok || data?.assessmentStatus === "api_error") {
         const payload = data as AnalysisResponsePayload;
         setResult(payload);
         saveLatestAnalysisSession({
@@ -277,31 +278,10 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
           </div>
         </div>
 
-        {/* Module Readiness Status Strip */}
+        {/* Service Status Strip */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <p className="text-xs font-medium text-slate-500">ONNX Classifier Status</p>
-            <div className="mt-1.5 flex items-center gap-2">
-              {moduleHealth === null ? (
-                <span className="text-sm font-semibold text-slate-500">Checking...</span>
-              ) : moduleHealth.ready ? (
-                <>
-                  <CheckCircle2 className="h-4 w-4 text-teal-600 shrink-0" />
-                  <span className="text-sm font-semibold text-teal-700">Weights Loaded</span>
-                </>
-              ) : (
-                <>
-                  <AlertTriangle className="h-4 w-4 text-violet-600 shrink-0" />
-                  <span className="text-sm font-semibold text-violet-800">
-                    Awaiting Trained ONNX Weights
-                  </span>
-                </>
-              )}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <p className="text-xs font-medium text-slate-500">NVIDIA Suitability Gate</p>
+            <p className="text-xs font-medium text-slate-500">NVIDIA Vision API</p>
             <div className="mt-1.5 flex items-center gap-2">
               {nvidiaReachable === null ? (
                 <span className="text-sm font-semibold text-slate-500">Checking...</span>
@@ -309,19 +289,29 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
                 <>
                   <CheckCircle2 className="h-4 w-4 text-teal-600 shrink-0" />
                   <span className="text-sm font-semibold text-teal-700">
-                    Server-Side API Connected
+                    Connected ({health?.nvidiaApi?.visionModel})
                   </span>
                 </>
               ) : (
                 <>
-                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-                  <span className="text-sm font-semibold text-amber-800">
+                  <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+                  <span className="text-sm font-semibold text-rose-800">
                     {health?.nvidiaApi?.configured && health.nvidiaApi.keyFormatValid === false
-                      ? "Invalid NVIDIA Key Format (Fallback Active)"
-                      : "Fallback (Local Sharp Checks)"}
+                      ? "Invalid NVIDIA_API_KEY Format"
+                      : "API Key Missing / Unreachable"}
                   </span>
                 </>
               )}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <p className="text-xs font-medium text-slate-500">Backend Pipeline</p>
+            <div className="mt-1.5 flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-teal-600 shrink-0" />
+              <span className="text-sm font-semibold text-slate-800">
+                Node.js + Sharp + Zod
+              </span>
             </div>
           </div>
 
@@ -417,7 +407,7 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
                 {loading ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Analyzing...
+                    Analyzing with NVIDIA Vision...
                   </>
                 ) : (
                   <>

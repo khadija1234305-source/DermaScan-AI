@@ -15,8 +15,8 @@ export function Footer() {
             </div>
             <p className="text-sm text-slate-600 max-w-md leading-relaxed">
               Full-stack Node.js and TypeScript educational dermatology research platform
-              combining Sharp preprocessing, NVIDIA NIM domain screening, and modular
-              MobileNetV2 ONNX inference pipelines.
+              combining Sharp image sanitization with server-side NVIDIA Vision API
+              analysis.
             </p>
             <div className="inline-flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 max-w-lg">
               <ShieldAlert className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" />

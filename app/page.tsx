@@ -24,34 +24,34 @@ const HOW_IT_WORKS = [
   },
   {
     step: "02",
-    title: "Sharp Preprocessing",
+    title: "Sharp Sanitization",
     description:
-      "EXIF metadata is stripped automatically, optical quality is measured, and pixels are normalized into a 224×224 tensor.",
+      "EXIF metadata is stripped automatically, optical quality is measured, and a clean JPEG preview is prepared in memory.",
     icon: Layers,
   },
   {
     step: "03",
-    title: "NVIDIA Domain Gate",
+    title: "NVIDIA Vision API",
     description:
-      "Server-side NVIDIA NIM vision screening verifies skin visibility and flags non-dermoscopic photos sent to HAM10000.",
+      "Server-side Node.js routes send the sanitized image securely to a supported multimodal NVIDIA Vision model.",
     icon: Cpu,
   },
   {
     step: "04",
-    title: "Modular ONNX Output",
+    title: "Educational Dashboard",
     description:
-      "Independent MobileNetV2 ONNX classifiers evaluate suitability thresholds—never fabricating predictions if weights are absent.",
+      "Actual API observations, educational references, and dermatologist consultation guidance are presented without fake scores.",
     icon: ShieldCheck,
   },
 ];
 
 const TECH_STACK = [
-  { name: "Next.js App Router", role: "TypeScript SSR & REST Route Handlers" },
+  { name: "Next.js App Router", role: "TypeScript SSR & Node.js Route Handlers" },
   { name: "Node.js + Zod", role: "Strict server validation & rate limiting" },
-  { name: "Sharp", role: "EXIF removal & 224×224 tensor preparation" },
-  { name: "NVIDIA NIM API", role: "Server-side image domain & quality gate" },
-  { name: "ONNX Runtime", role: "Independent MobileNetV2 inference modules" },
+  { name: "Sharp", role: "EXIF removal & optical quality checks" },
+  { name: "NVIDIA Vision API", role: "Server-side multimodal image analysis" },
   { name: "Tailwind CSS", role: "Responsive healthcare SaaS interface" },
+  { name: "Zero Persistence", role: "In-memory processing without storing photos" },
 ];
 
 export default function HomePage() {
@@ -63,21 +63,21 @@ export default function HomePage() {
           <div className="lg:col-span-7 space-y-6">
             <div className="inline-flex items-center gap-2 rounded-full border border-violet-200 bg-violet-50/80 px-3.5 py-1.5 text-xs font-semibold text-violet-800">
               <Activity className="h-3.5 w-3.5 text-teal-600" />
-              Full-Stack Node.js • TypeScript • Dual-Module Dermatology Architecture
+              Full-Stack Node.js • TypeScript • NVIDIA Vision API
             </div>
 
             <h1 className="text-4xl font-extrabold tracking-tight text-slate-900 sm:text-5xl lg:text-[3.25rem] lg:leading-[1.12]">
-              Transparent AI Architecture for{" "}
+              Educational Skin Analysis Powered by{" "}
               <span className="bg-gradient-to-r from-teal-600 to-violet-600 bg-clip-text text-transparent">
-                Educational Skin Analysis
+                Server-Side Vision AI
               </span>
             </h1>
 
             <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl">
-              DermaScan AI is an academic research platform built strictly on Node.js and
-              TypeScript. It separates general inflammatory skin photography from HAM10000
-              dermoscopic lesion evaluation, pairing Sharp preprocessing and server-side NVIDIA
-              domain screening with honest, non-fabricated classifier states.
+              DermaScan AI is a clean, full-stack Node.js and TypeScript educational platform.
+              Upload skin or lesion photographs for secure server-side analysis through the
+              NVIDIA Vision API, paired with Sharp image sanitization and curated dermatology
+              references.
             </p>
 
             <div className="flex flex-wrap items-center gap-3.5 pt-1">
@@ -86,7 +86,7 @@ export default function HomePage() {
                 className="inline-flex items-center gap-2 rounded-2xl bg-teal-600 px-6 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700"
               >
                 <Sparkles className="h-4 w-4" />
-                Skin Disease Module (A)
+                Skin Disease Analysis
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
@@ -94,7 +94,7 @@ export default function HomePage() {
                 className="inline-flex items-center gap-2 rounded-2xl border border-violet-200 bg-violet-50 px-6 py-3.5 text-sm font-semibold text-violet-800 transition hover:bg-violet-100"
               >
                 <Microscope className="h-4 w-4" />
-                Dermoscopic Lesion Module (B)
+                Skin Lesion Analysis
               </Link>
               <Link
                 href="/library"
@@ -120,10 +120,10 @@ export default function HomePage() {
 
               <div className="space-y-3">
                 {[
-                  "Two strictly isolated classification modules (Disease vs. HAM10000)",
-                  "Domain gate blocks ordinary phone photos from dermoscopic HAM10000 claims",
-                  "Server-side NVIDIA NIM API key protection (never exposed to browser)",
-                  "Honest 'Module Not Ready' & 'Unable to Assess' states—zero fake scores",
+                  "Two dedicated analysis workspaces: Skin Disease & Skin Lesion",
+                  "Real server-side NVIDIA Vision API analysis (no local model files required)",
+                  "Server-side NVIDIA_API_KEY protection (never exposed to the browser)",
+                  "Strict error handling & 'Unable to assess' states—never fabricates scores",
                 ].map((point) => (
                   <div
                     key={point}
@@ -153,14 +153,14 @@ export default function HomePage() {
       <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
         <div className="mb-8 space-y-2">
           <p className="text-xs font-bold uppercase tracking-wider text-teal-700">
-            Independent AI Modules
+            Analysis Modules
           </p>
           <h2 className="text-2xl sm:text-3xl font-bold text-slate-900">
-            Select a Specialized Classification Workspace
+            Select an Educational Skin Analysis Workspace
           </h2>
           <p className="text-slate-600 max-w-2xl text-sm sm:text-base">
-            Each module maintains its own preprocessing checks, domain constraints, class
-            taxonomy, and ONNX MobileNetV2 inference contract.
+            Each workspace uses tailored NVIDIA Vision API prompts, optical quality checks,
+            and curated dermatology reference mappings.
           </p>
         </div>
 
@@ -173,21 +173,20 @@ export default function HomePage() {
                   <Sparkles className="h-6 w-6" />
                 </div>
                 <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700">
-                  Module A • 5 Categories
+                  Module A • Skin Disease
                 </span>
               </div>
               <div>
                 <h3 className="text-xl font-bold text-slate-900">
-                  Skin Disease Classification
+                  Skin Disease Analysis
                 </h3>
                 <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                  Educational inflammatory skin condition baseline designed around curated,
-                  legally licensed dermatology datasets with an explicit Unclassified fallback
-                  for out-of-distribution patterns.
+                  Educational visual evaluation targeting common inflammatory skin conditions
+                  with an explicit Unable to assess fallback for unclear or unrelated photos.
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {["Acne", "Eczema", "Psoriasis", "Rosacea", "Unclassified"].map((tag) => (
+                {["Acne", "Eczema", "Psoriasis", "Rosacea", "Unable to assess"].map((tag) => (
                   <span
                     key={tag}
                     className="rounded-lg bg-slate-100 px-2.5 py-1 font-mono text-xs font-medium text-slate-700"
@@ -204,7 +203,7 @@ export default function HomePage() {
                 href="/analyze/disease"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-700"
               >
-                Open Module A
+                Open Disease Analysis
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
@@ -218,17 +217,16 @@ export default function HomePage() {
                   <Microscope className="h-6 w-6" />
                 </div>
                 <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700">
-                  Module B • HAM10000 (7 Classes)
+                  Module B • Skin Lesion (7 Classes)
                 </span>
               </div>
               <div>
                 <h3 className="text-xl font-bold text-slate-900">
-                  Skin Lesion Classification (Dermoscopic)
+                  Skin Lesion Analysis
                 </h3>
                 <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                  Built for the HAM10000 pigmented lesion taxonomy using lesion-grouped splits.
-                  Strictly scoped to magnified dermoscopic captures—ordinary smartphone skin
-                  photographs are flagged as unsuitable.
+                  Educational evaluation aligned with the 7-class pigmented/vascular lesion
+                  reference taxonomy, flagging non-dermoscopic domain limitations clearly.
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -249,7 +247,7 @@ export default function HomePage() {
                 href="/analyze/lesion"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-700"
               >
-                Open Module B
+                Open Lesion Analysis
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
@@ -265,7 +263,7 @@ export default function HomePage() {
               How It Works
             </p>
             <h2 className="text-2xl sm:text-3xl font-bold text-slate-900">
-              Four-Stage Server-Side Validation & Inference Pipeline
+              Four-Stage Server-Side Validation & Vision Pipeline
             </h2>
           </div>
 
@@ -305,14 +303,14 @@ export default function HomePage() {
                 Technology Architecture
               </p>
               <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 mt-1">
-                100% Node.js & TypeScript Full-Stack Design
+                Clean Node.js & TypeScript Full-Stack Design
               </h2>
             </div>
             <Link
               href="/about"
               className="text-sm font-semibold text-teal-700 hover:underline inline-flex items-center gap-1"
             >
-              Read Model & Evaluation Docs
+              Architecture Overview
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>

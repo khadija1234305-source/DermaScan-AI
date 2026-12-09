@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import {
-  AlertCircle,
   AlertTriangle,
   ArrowRight,
   BookOpen,
@@ -26,9 +25,9 @@ export function AnalysisResultCard({
   imagePreviewUrl,
   showOpenFullResultsLink = true,
 }: AnalysisResultCardProps) {
-  const isClassified = payload.assessmentStatus === "classified";
+  const isAssessed = payload.assessmentStatus === "assessed";
   const isUnable = payload.assessmentStatus === "unable_to_assess";
-  const isUnavailable = payload.assessmentStatus === "model_unavailable";
+  const isApiError = payload.assessmentStatus === "api_error";
   const qualityPassed = payload.preprocessingSummary.passesBasicQuality;
 
   return (
@@ -43,8 +42,8 @@ export function AnalysisResultCard({
             </h2>
             <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800 ring-1 ring-teal-200/70">
               {payload.module === "disease"
-                ? "Module A: Skin Disease"
-                : "Module B: HAM10000 Lesion"}
+                ? "Module A: Skin Disease Analysis"
+                : "Module B: Skin Lesion Analysis"}
             </span>
           </div>
 
@@ -76,51 +75,44 @@ export function AnalysisResultCard({
               <div>
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
-                    isClassified
+                    isAssessed
                       ? "bg-teal-100 text-teal-800"
                       : isUnable
                       ? "bg-amber-100 text-amber-900"
-                      : "bg-violet-100 text-violet-900"
+                      : "bg-rose-100 text-rose-900"
                   }`}
                 >
-                  {isClassified && <CheckCircle2 className="h-3.5 w-3.5" />}
+                  {isAssessed && <CheckCircle2 className="h-3.5 w-3.5" />}
                   {isUnable && <AlertTriangle className="h-3.5 w-3.5" />}
-                  {isUnavailable && <Cpu className="h-3.5 w-3.5" />}
-                  {isClassified
-                    ? "Educational Category Assigned"
+                  {isApiError && <XCircle className="h-3.5 w-3.5" />}
+                  {isAssessed
+                    ? "NVIDIA Vision Educational Observation"
                     : isUnable
                     ? "Unable to Assess"
-                    : "Classifier Model Not Loaded"}
+                    : "NVIDIA Vision API Error"}
                 </span>
               </div>
 
-              {isClassified && payload.predictedClass && (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 rounded-2xl border border-teal-100 bg-teal-50/40 p-4">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      AI-Predicted Category
-                    </p>
-                    <p className="mt-1 text-xl sm:text-2xl font-bold text-slate-900">
-                      {payload.predictedClass.label}
-                    </p>
+              {isAssessed && payload.predictedCategory && (
+                <div className="space-y-3 rounded-2xl border border-teal-100 bg-teal-50/40 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        AI-Observed Educational Category
+                      </p>
+                      <p className="mt-1 text-xl sm:text-2xl font-bold text-slate-900">
+                        {payload.predictedCategory.label}
+                      </p>
+                    </div>
+                    <span className="rounded-lg bg-white px-2.5 py-1 font-mono text-xs text-slate-600 border border-teal-100">
+                      {payload.nvidiaAnalysis.modelUsed}
+                    </span>
                   </div>
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      Model Confidence Score
+                  {payload.nvidiaAnalysis.reasoningSummary && (
+                    <p className="text-sm text-slate-700 leading-relaxed">
+                      {payload.nvidiaAnalysis.reasoningSummary}
                     </p>
-                    {payload.modelScore !== null ? (
-                      <div className="mt-1">
-                        <span className="font-mono text-2xl font-bold text-teal-700">
-                          {(payload.modelScore * 100).toFixed(1)}%
-                        </span>
-                        <p className="text-[11px] text-slate-500">
-                          Raw model output score (not clinical disease probability)
-                        </p>
-                      </div>
-                    ) : (
-                      <p className="mt-1 text-sm text-slate-500">Unavailable</p>
-                    )}
-                  </div>
+                  )}
                 </div>
               )}
 
@@ -135,20 +127,33 @@ export function AnalysisResultCard({
                 </div>
               )}
 
-              {isUnavailable && (
-                <div className="space-y-2.5 rounded-2xl border border-violet-200/80 bg-violet-50/40 p-4">
+              {isApiError && (
+                <div className="space-y-2 rounded-2xl border border-rose-200 bg-rose-50/60 p-4">
                   <h3 className="text-lg font-bold text-slate-900">
-                    Trained Classifier Weights Required
+                    NVIDIA Vision API Request Failed
                   </h3>
-                  <p className="text-sm text-slate-700 leading-relaxed">
-                    {payload.modelUnavailableReason}
+                  <p className="text-sm text-rose-900 leading-relaxed">
+                    {payload.apiErrorReason}
                   </p>
                   <p className="text-xs text-slate-600 leading-relaxed">
-                    Sharp preprocessing and optical quality checks completed successfully. To
-                    enable live classification scores, export a trained MobileNetV2 ONNX model
-                    for this module (or configure an external inference endpoint) — DermaScan AI
-                    never fabricates predictions or random confidence percentages.
+                    No fake predictions or simulated confidence scores were generated. Check
+                    your server <code className="font-mono">NVIDIA_API_KEY</code> and network
+                    connectivity, then retry.
                   </p>
+                </div>
+              )}
+
+              {/* Observed Visual Features from NVIDIA Vision API */}
+              {payload.nvidiaAnalysis.visualObservations.length > 0 && (
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Visual Observations Returned by NVIDIA Vision API
+                  </p>
+                  <ul className="list-disc pl-4 space-y-1 text-sm text-slate-700">
+                    {payload.nvidiaAnalysis.visualObservations.map((obs) => (
+                      <li key={obs}>{obs}</li>
+                    ))}
+                  </ul>
                 </div>
               )}
             </div>
@@ -190,38 +195,6 @@ export function AnalysisResultCard({
           )}
         </div>
       </div>
-
-      {/* Candidate Scores (only rendered when valid ONNX model ran) */}
-      {payload.topCandidates.length > 0 && (
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-base font-bold text-slate-900">
-              Model Score Distribution
-            </h3>
-            <span className="text-xs font-medium text-slate-500">
-              Mathematical category scores (not disease probability)
-            </span>
-          </div>
-          <div className="space-y-3">
-            {payload.topCandidates.map((cand) => (
-              <div key={cand.code} className="space-y-1">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="font-medium text-slate-800">{cand.label}</span>
-                  <span className="font-mono text-xs font-semibold text-teal-700">
-                    {(cand.modelScore * 100).toFixed(1)}%
-                  </span>
-                </div>
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-teal-500 to-violet-500 transition-all"
-                    style={{ width: `${Math.min(100, Math.max(2, cand.modelScore * 100))}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Educational Information */}
       {payload.educationalInfo ? (
@@ -268,8 +241,8 @@ export function AnalysisResultCard({
               </h3>
             </div>
             <p className="text-xs text-slate-600">
-              Review visual features and clinical differentials for all Module A and HAM10000
-              Module B categories while weights or image suitability are resolved.
+              Explore visual features and differentials for all Skin Disease and Skin Lesion
+              educational categories.
             </p>
           </div>
           <Link
@@ -282,7 +255,7 @@ export function AnalysisResultCard({
         </div>
       )}
 
-      {/* Image Quality Status & NVIDIA Domain Gate Diagnostics */}
+      {/* Image Quality Status & NVIDIA API Diagnostics */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-3">
           <div className="flex items-center justify-between gap-2">
@@ -310,8 +283,8 @@ export function AnalysisResultCard({
               </dd>
             </div>
             <div className="rounded-xl bg-slate-50 p-3">
-              <dt className="text-xs text-slate-500">Tensor Input</dt>
-              <dd className="font-mono font-semibold text-slate-800">1×3×224×224</dd>
+              <dt className="text-xs text-slate-500">EXIF Metadata</dt>
+              <dd className="font-mono font-semibold text-slate-800">Stripped</dd>
             </div>
             <div className="rounded-xl bg-slate-50 p-3">
               <dt className="text-xs text-slate-500">Brightness / Contrast</dt>
@@ -340,36 +313,43 @@ export function AnalysisResultCard({
             <div className="flex items-center gap-2 text-violet-700">
               <Cpu className="h-5 w-5" />
               <h3 className="text-base font-bold text-slate-900">
-                NVIDIA VLM Domain & Quality Gate
+                NVIDIA Vision API Telemetry
               </h3>
             </div>
-            <span className="rounded-full bg-violet-50 px-2.5 py-0.5 text-[11px] font-medium text-violet-700">
-              {payload.screening.performed ? "Screened" : "Fallback"}
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                payload.nvidiaAnalysis.success
+                  ? "bg-teal-50 text-teal-700"
+                  : "bg-rose-50 text-rose-700"
+              }`}
+            >
+              {payload.nvidiaAnalysis.success ? "Completed" : payload.nvidiaAnalysis.errorCode ?? "Skipped"}
             </span>
           </div>
-          <p className="text-xs text-slate-500">
-            Non-diagnostic suitability gate ({payload.screening.modelUsed ?? "local checks only"})
-          </p>
           <div className="rounded-2xl bg-slate-50 p-3.5 text-sm text-slate-700 space-y-2">
-            <div className="flex items-center gap-2 font-medium">
-              {payload.screening.suitableForModule === true && (
-                <CheckCircle2 className="h-4 w-4 text-teal-600 shrink-0" />
-              )}
-              {payload.screening.suitableForModule === false && (
-                <XCircle className="h-4 w-4 text-amber-600 shrink-0" />
-              )}
-              {payload.screening.suitableForModule === null && (
-                <AlertCircle className="h-4 w-4 text-slate-500 shrink-0" />
-              )}
-              <span>
-                Detected Domain:{" "}
-                <span className="font-mono text-xs">{payload.screening.imageDomain}</span>
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-500">Model:</span>
+              <span className="font-mono font-medium text-slate-800">
+                {payload.nvidiaAnalysis.modelUsed ?? "not invoked"}
               </span>
             </div>
-            <p className="text-xs text-slate-600 leading-relaxed">{payload.screening.reason}</p>
-            {payload.screening.visualObservation && (
-              <p className="text-xs text-slate-500 border-t border-slate-200 pt-2">
-                Visual note: {payload.screening.visualObservation}
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-500">Detected Domain:</span>
+              <span className="font-mono font-medium text-slate-800">
+                {payload.nvidiaAnalysis.imageDomain}
+              </span>
+            </div>
+            {payload.nvidiaAnalysis.latencyMs !== null && (
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-500">Response Latency:</span>
+                <span className="font-mono font-medium text-slate-800">
+                  {payload.nvidiaAnalysis.latencyMs} ms
+                </span>
+              </div>
+            )}
+            {payload.nvidiaAnalysis.errorMessage && (
+              <p className="text-xs text-rose-700 border-t border-slate-200 pt-2">
+                {payload.nvidiaAnalysis.errorMessage}
               </p>
             )}
           </div>

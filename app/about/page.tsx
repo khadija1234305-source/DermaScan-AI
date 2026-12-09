@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Cpu, Database, GitBranch, Layers, ShieldAlert } from "lucide-react";
+import { ArrowRight, Cpu, Layers, Lock, ShieldAlert } from "lucide-react";
 import { MedicalDisclaimerBanner } from "@/components/MedicalDisclaimerBanner";
 
 export default function AboutPage() {
@@ -14,10 +14,9 @@ export default function AboutPage() {
             About DermaScan AI
           </h1>
           <p className="text-base text-slate-600 leading-relaxed max-w-3xl">
-            DermaScan AI is an academic educational research prototype demonstrating how a
-            full-stack Node.js and TypeScript healthcare web application can orchestrate image
-            sanitization, vision-language domain screening, and modular MobileNetV2 ONNX
-            classifiers safely.
+            DermaScan AI is an academic educational research prototype demonstrating a
+            streamlined full-stack Node.js and TypeScript workflow with Sharp image
+            sanitization and server-side NVIDIA Vision API integration.
           </p>
         </div>
 
@@ -28,94 +27,74 @@ export default function AboutPage() {
             <div className="flex items-center gap-2 text-teal-700">
               <Layers className="h-5 w-5" />
               <h2 className="text-lg font-bold text-slate-900">
-                Strict Module Separation
+                Two Dedicated Analysis Modules
               </h2>
             </div>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Module A (Acne, Eczema, Psoriasis, Rosacea, Unclassified) and Module B
-              (HAM10000: MEL, NV, BCC, AKIEC, BKL, DF, VASC) are implemented as independent
-              inference pipelines with separate metadata, class mappings, and API endpoints.
+              Module A evaluates Acne, Eczema, Psoriasis, Rosacea, and Unable to assess.
+              Module B covers the 7-class skin lesion taxonomy (MEL, NV, BCC, AKIEC, BKL,
+              DF, VASC) with explicit warnings regarding non-dermoscopic photography.
             </p>
           </div>
 
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-3">
             <div className="flex items-center gap-2 text-violet-700">
-              <Database className="h-5 w-5" />
+              <Cpu className="h-5 w-5" />
               <h2 className="text-lg font-bold text-slate-900">
-                HAM10000 Lesion-Level Splits
+                Direct NVIDIA Vision Integration
               </h2>
             </div>
             <p className="text-sm text-slate-600 leading-relaxed">
-              HAM10000 frequently contains multiple dermoscopic photographs of the same
-              pigmented lesion (<code className="font-mono text-xs">lesion_id</code>). Our
-              documented training specification enforces patient/lesion-grouped splits so
-              duplicate views never leak between training and evaluation sets.
+              Uploaded images are sanitized in memory via Sharp and sent directly to a
+              supported multimodal NVIDIA Vision model (<code className="font-mono text-xs">google/gemma-3-12b-it</code>{" "}
+              by default) using server-side Next.js API routes. No local model weight files
+              are required.
             </p>
           </div>
 
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-3">
             <div className="flex items-center gap-2 text-teal-700">
-              <Cpu className="h-5 w-5" />
+              <Lock className="h-5 w-5" />
               <h2 className="text-lg font-bold text-slate-900">
-                Role of NVIDIA NIM vs. MobileNetV2 ONNX
+                Zero Persistence & Secure Keys
               </h2>
             </div>
             <p className="text-sm text-slate-600 leading-relaxed">
-              General-purpose vision-language models available through NVIDIA NIM are never
-              represented as clinically validated dermatology classifiers. Instead, NVIDIA NIM
-              performs server-side image suitability and domain screening (such as catching
-              ordinary smartphone photos uploaded to Module B), while classification is
-              reserved for dedicated MobileNetV2 ONNX models.
+              Images remain strictly in Node.js request memory with EXIF metadata stripped.
+              <code className="font-mono text-xs"> NVIDIA_API_KEY</code> is never exposed to
+              browser code, logged, or returned in API responses.
             </p>
           </div>
 
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-3">
-            <div className="flex items-center gap-2 text-violet-700">
-              <GitBranch className="h-5 w-5" />
+            <div className="flex items-center gap-2 text-amber-700">
+              <ShieldAlert className="h-5 w-5" />
               <h2 className="text-lg font-bold text-slate-900">
-                Serverless & External Inference Readiness
+                Non-Diagnostic Honesty
               </h2>
             </div>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Because Vercel serverless functions enforce strict bundle-size and memory
-              ceilings, <code className="font-mono text-xs">onnx-runner.ts</code> supports both
-              local <code className="font-mono text-xs">onnxruntime-node</code> execution and
-              dedicated external inference endpoints via{" "}
-              <code className="font-mono text-xs">DISEASE_INFERENCE_URL</code> and{" "}
-              <code className="font-mono text-xs">LESION_INFERENCE_URL</code>.
+              General-purpose vision-language models are not clinically validated medical
+              classifiers. DermaScan AI never fabricates confidence percentages or claims a
+              confirmed clinical diagnosis.
             </p>
           </div>
         </div>
 
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
-          <div className="flex items-center gap-2 text-amber-700">
-            <ShieldAlert className="h-5 w-5" />
-            <h2 className="text-lg font-bold text-slate-900">
-              Honest Training & Validation Disclosure
-            </h2>
-          </div>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            No unverified or fabricated weights are bundled in the repository. Until trained
-            MobileNetV2 ONNX weights and held-out evaluation reports are provided, both
-            classification modules honestly report{" "}
-            <code className="font-mono text-xs">model_not_loaded</code> and never fabricate
-            predictions or confidence scores.
-          </p>
-          <div className="flex flex-wrap gap-3 pt-1">
-            <Link
-              href="/analyze/disease"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 transition"
-            >
-              Try Module A
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-            <Link
-              href="/library"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition"
-            >
-              Browse Educational Library
-            </Link>
-          </div>
+        <div className="flex flex-wrap gap-3">
+          <Link
+            href="/analyze/disease"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 transition"
+          >
+            Try Skin Disease Analysis
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+          <Link
+            href="/library"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition"
+          >
+            Browse Educational Library
+          </Link>
         </div>
       </div>
     </div>

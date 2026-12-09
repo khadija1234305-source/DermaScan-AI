@@ -94,8 +94,9 @@ export default function PrivacyAndSafetyPage() {
               bleeding, or asymmetric lesion is harmless.
             </li>
             <li>
-              Model softmax outputs (when trained ONNX weights are loaded) are mathematical
-              category scores, <strong>not</strong> disease probabilities.
+              Outputs from the NVIDIA Vision API are educational visual observations,{" "}
+              <strong>not</strong> calibrated clinical probabilities or validated medical
+              classifications.
             </li>
             <li>
               HAM10000 (Module B) is trained on dermoscopic imagery and must{" "}

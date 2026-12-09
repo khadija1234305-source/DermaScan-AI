@@ -1,14 +1,9 @@
 export type AnalysisModule = "disease" | "lesion";
 
-export type ModuleAvailabilityStatus =
-  | "ready_local_onnx"
-  | "ready_external_service"
-  | "model_not_loaded";
-
 export type AssessmentStatus =
-  | "classified"
+  | "assessed"
   | "unable_to_assess"
-  | "model_unavailable";
+  | "api_error";
 
 export type UrgencyGuidanceLevel =
   | "informational"
@@ -26,28 +21,13 @@ export interface ClassDefinition {
   urgencyLevel: UrgencyGuidanceLevel;
 }
 
-export interface ClassifierModelMetadata {
+export interface ModuleMetadata {
   module: AnalysisModule;
   displayName: string;
-  architecture: string;
-  inputShape: [number, number, number, number];
-  tensorLayout: "NCHW";
-  normalization: "mobilenet_v2_minus1_to_1";
-  datasetName: string;
-  datasetCitation: string;
+  visionProvider: string;
   datasetDomainNote: string;
   supportedImageDomain: "clinical_skin_photo" | "dermoscopic_only";
   isClinicallyValidated: false;
-  trainingStatus:
-    | "awaiting_trained_weights"
-    | "onnx_weights_loaded"
-    | "external_inference_configured";
-  evaluationMetrics: {
-    validationProtocol: string;
-    macroF1: number | null;
-    balancedAccuracy: number | null;
-    notes: string;
-  };
   classes: ClassDefinition[];
 }
 
@@ -67,51 +47,48 @@ export interface ImageQualityMetrics {
 
 export interface PreprocessedImageResult {
   sanitizedJpegBuffer: Buffer;
-  tensorData: Float32Array;
-  tensorShape: [1, 3, 224, 224];
   quality: ImageQualityMetrics;
 }
 
-export interface ImageScreeningResult {
-  performed: boolean;
-  provider: "nvidia_nim" | "skipped";
+export type NvidiaErrorCode =
+  | "MISSING_KEY"
+  | "INVALID_KEY_FORMAT"
+  | "UNAUTHORIZED"
+  | "RATE_LIMITED"
+  | "HTTP_ERROR"
+  | "TIMEOUT"
+  | "PARSE_ERROR";
+
+export interface NvidiaVisionResult {
+  success: boolean;
   modelUsed: string | null;
-  errorCode: "MISSING_KEY" | "INVALID_KEY_FORMAT" | "HTTP_ERROR" | "TIMEOUT" | "PARSE_ERROR" | null;
-  isSkinOrLesionVisible: boolean | null;
+  errorCode: NvidiaErrorCode | null;
+  errorMessage: string | null;
+  imageSuitable: boolean | null;
   appearsDermoscopic: boolean | null;
   imageDomain: "clinical_skin" | "dermoscopic" | "non_skin" | "unclear" | "not_checked";
-  suitableForModule: boolean | null;
+  suggestedCategory: string | null;
+  visualObservations: string[];
+  reasoningSummary: string | null;
   qualityIssues: string[];
-  visualObservation: string | null;
-  reason: string;
   latencyMs: number | null;
-}
-
-export interface ClassScoreCandidate {
-  code: string;
-  label: string;
-  modelScore: number;
 }
 
 export interface AnalysisResponsePayload {
   requestId: string;
   module: AnalysisModule;
   assessmentStatus: AssessmentStatus;
-  moduleAvailability: ModuleAvailabilityStatus;
-  predictedClass: {
+  predictedCategory: {
     code: string;
     label: string;
   } | null;
-  modelScore: number | null;
-  scoreLabel: string;
-  topCandidates: ClassScoreCandidate[];
   unableToAssessReason: string | null;
-  modelUnavailableReason: string | null;
+  apiErrorReason: string | null;
   educationalInfo: ClassDefinition | null;
   consultationGuidance: string;
   medicalDisclaimer: string;
   preprocessingSummary: ImageQualityMetrics;
-  screening: ImageScreeningResult;
-  modelMetadata: ClassifierModelMetadata;
+  nvidiaAnalysis: NvidiaVisionResult;
+  moduleMetadata: ModuleMetadata;
   analyzedAt: string;
 }

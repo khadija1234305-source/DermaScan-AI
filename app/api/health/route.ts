@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getDiseaseModuleMetadata } from "@/lib/ai/disease-classifier";
 import { getLesionModuleMetadata } from "@/lib/ai/lesion-classifier";
 import { checkNvidiaHealth } from "@/lib/ai/nvidia-client";
-import { getModuleAvailability } from "@/lib/ai/onnx-runner";
 import { getMaxUploadBytes } from "@/lib/security/upload-validation";
 
 export const runtime = "nodejs";
@@ -10,12 +9,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 15;
 
 export async function GET() {
-  const [nvidia, diseaseAvailability, lesionAvailability] = await Promise.all([
-    checkNvidiaHealth(),
-    Promise.resolve(getModuleAvailability("disease")),
-    Promise.resolve(getModuleAvailability("lesion")),
-  ]);
-
+  const nvidia = await checkNvidiaHealth();
   const diseaseMetadata = getDiseaseModuleMetadata();
   const lesionMetadata = getLesionModuleMetadata();
 
@@ -32,29 +26,26 @@ export async function GET() {
       },
       nvidiaApi: {
         configured: nvidia.configured,
+        provider: nvidia.provider,
         keyFormatValid: nvidia.keyFormatValid,
         reachable: nvidia.reachable,
-        screeningModel: nvidia.selectedScreeningModel,
-        screeningModelAvailable: nvidia.selectedModelAvailable,
+        visionModel: nvidia.selectedVisionModel,
+        visionModelAvailable: nvidia.selectedModelAvailable,
+        visionModelSupportsImage: nvidia.selectedModelSupportsImage,
         availableModelsCount: nvidia.availableModelsCount,
-        purpose: "Pre-inference image quality & domain suitability screening only",
+        purpose: "Server-side multimodal skin image educational visual analysis",
         error: nvidia.error,
       },
       modules: {
         disease: {
-          ready: diseaseAvailability.ready,
-          status: diseaseAvailability.status,
-          details: diseaseAvailability.details,
-          architecture: diseaseMetadata.architecture,
+          ready: nvidia.reachable && nvidia.selectedModelAvailable,
+          provider: diseaseMetadata.visionProvider,
           classes: diseaseMetadata.classes.map((c) => c.code),
           clinicallyValidated: diseaseMetadata.isClinicallyValidated,
         },
         lesion: {
-          ready: lesionAvailability.ready,
-          status: lesionAvailability.status,
-          details: lesionAvailability.details,
-          architecture: lesionMetadata.architecture,
-          dataset: lesionMetadata.datasetName,
+          ready: nvidia.reachable && nvidia.selectedModelAvailable,
+          provider: lesionMetadata.visionProvider,
           supportedDomain: lesionMetadata.supportedImageDomain,
           classes: lesionMetadata.classes.map((c) => c.code),
           clinicallyValidated: lesionMetadata.isClinicallyValidated,
