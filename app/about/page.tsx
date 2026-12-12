@@ -14,9 +14,9 @@ export default function AboutPage() {
             About DermaScan AI
           </h1>
           <p className="text-base text-slate-600 leading-relaxed max-w-3xl">
-            DermaScan AI is an academic educational research prototype demonstrating a
-            streamlined full-stack Node.js and TypeScript workflow with Sharp image
-            sanitization and server-side NVIDIA Vision API integration.
+            DermaScan AI is a full-stack Node.js and TypeScript dermatology screening and
+            skincare guidance platform built with Next.js App Router, Sharp in-memory image
+            sanitization, and server-side NVIDIA Vision API integration.
           </p>
         </div>
 
@@ -27,13 +27,15 @@ export default function AboutPage() {
             <div className="flex items-center gap-2 text-teal-700">
               <Layers className="h-5 w-5" />
               <h2 className="text-lg font-bold text-slate-900">
-                Two Dedicated Analysis Modules
+                Comprehensive Skin Detection & Care
               </h2>
             </div>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Module A evaluates Acne, Eczema, Psoriasis, Rosacea, and Unable to assess.
-              Module B covers the 7-class skin lesion taxonomy (MEL, NV, BCC, AKIEC, BKL,
-              DF, VASC) with explicit warnings regarding non-dermoscopic photography.
+              Module A evaluates broad skin conditions and skin types—including Dry Skin,
+              Dry Patches, Oily Skin, Acne, Eczema, Psoriasis, Rosacea, Contact
+              Dermatitis, Fungal Rashes, Hyperpigmentation, and Healthy Skin—and generates
+              tailored skincare care solutions. Module B covers the 7-class skin lesion
+              reference taxonomy (MEL, NV, BCC, AKIEC, BKL, DF, VASC).
             </p>
           </div>
 
@@ -41,14 +43,14 @@ export default function AboutPage() {
             <div className="flex items-center gap-2 text-violet-700">
               <Cpu className="h-5 w-5" />
               <h2 className="text-lg font-bold text-slate-900">
-                Direct NVIDIA Vision Integration
+                Server-Side NVIDIA Vision Integration
               </h2>
             </div>
             <p className="text-sm text-slate-600 leading-relaxed">
               Uploaded images are sanitized in memory via Sharp and sent directly to a
-              supported multimodal NVIDIA Vision model (<code className="font-mono text-xs">google/gemma-3-12b-it</code>{" "}
-              by default) using server-side Next.js API routes. No local model weight files
-              are required.
+              multimodal NVIDIA Vision model (<code className="font-mono text-xs">nvidia/nemotron-3.5-super-vl:free</code>{" "}
+              with automatic fallback on OpenRouter, or direct NVIDIA NIM) using
+              server-side Next.js Route Handlers.
             </p>
           </div>
 
@@ -74,9 +76,9 @@ export default function AboutPage() {
               </h2>
             </div>
             <p className="text-sm text-slate-600 leading-relaxed">
-              General-purpose vision-language models are not clinically validated medical
-              classifiers. DermaScan AI never fabricates confidence percentages or claims a
-              confirmed clinical diagnosis.
+              Vision-language models provide educational screening observations and general
+              skincare guidance—never fake confidence percentages, confirmed medical
+              diagnoses, or prescription replacements.
             </p>
           </div>
         </div>
@@ -86,14 +88,14 @@ export default function AboutPage() {
             href="/analyze/disease"
             className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 transition"
           >
-            Try Skin Disease Analysis
+            Try Skin Analyzer
             <ArrowRight className="h-4 w-4" />
           </Link>
           <Link
             href="/library"
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition"
           >
-            Browse Educational Library
+            Browse Skin Library
           </Link>
         </div>
       </div>

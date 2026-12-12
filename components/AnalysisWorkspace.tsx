@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   FileImage,
   Loader2,
+  MessageSquareText,
   Microscope,
   ShieldCheck,
   Sparkles,
@@ -21,6 +22,7 @@ import { MedicalDisclaimerBanner } from "./MedicalDisclaimerBanner";
 
 interface AnalysisWorkspaceProps {
   module: AnalysisModule;
+  embedded?: boolean;
 }
 
 interface HealthResponseSummary {
@@ -46,22 +48,41 @@ const MAX_CLIENT_BYTES = 4 * 1024 * 1024;
 const AUTO_COMPRESS_THRESHOLD_BYTES = 3.2 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
+const QUICK_NOTE_CHIPS = [
+  "My skin is dry and has a patch on it",
+  "Oily skin with breakouts or blackheads",
+  "Itchy red rash or flaky skin",
+  "Dark spots or uneven skin tone",
+];
+
 const MODULE_META = {
   disease: {
-    badge: "Module A • Skin Disease Analysis",
-    title: "Skin Disease Image Analysis",
+    badge: "All Skin Conditions & Care Solutions",
+    title: "AI Skin Condition & Care Analyzer",
     subtitle:
-      "Server-side NVIDIA Vision API analysis targeting educational visual patterns: Acne, Eczema, Psoriasis, Rosacea, or Unable to assess.",
+      "Upload any skin photo to detect skin issues (Dry Skin, Dry Patches, Oily Skin, Acne, Eczema, Psoriasis, Rosacea, Fungal Rashes, Hyperpigmentation, Healthy Skin & more) and receive a tailored care solution.",
     endpoint: "/api/analyze/disease",
-    classes: ["Acne", "Eczema", "Psoriasis", "Rosacea", "Unable to assess"],
+    classes: [
+      "Dry Skin",
+      "Dry Patches",
+      "Oily Skin",
+      "Acne",
+      "Eczema",
+      "Psoriasis",
+      "Rosacea",
+      "Fungal / Tinea",
+      "Contact Dermatitis",
+      "Hyperpigmentation",
+      "Healthy Skin",
+    ],
     domainNote:
-      "Upload clear, well-lit visible skin photographs. Large smartphone photos are optimized automatically before upload, EXIF metadata is stripped, and images are never saved.",
+      "Upload a clear, evenly lit photo of your skin area. Large smartphone photos are optimized automatically, EXIF metadata is stripped, and images are never saved.",
     icon: Sparkles,
     accentClass: "from-teal-600 to-teal-700",
     pillClass: "bg-teal-50 text-teal-700 ring-teal-200",
   },
   lesion: {
-    badge: "Module B • Skin Lesion Analysis",
+    badge: "Module B • Skin Lesion & Mole Check",
     title: "Skin Lesion Image Analysis",
     subtitle:
       "Server-side NVIDIA Vision API analysis covering educational pigmented/vascular lesion references: MEL, NV, BCC, AKIEC, BKL, DF, VASC.",
@@ -114,12 +135,17 @@ async function optimizeOversizedImage(selected: File): Promise<File> {
   }
 }
 
-export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
-  const meta = MODULE_META[module];
+export function AnalysisWorkspace({
+  module: initialModule,
+  embedded = false,
+}: AnalysisWorkspaceProps) {
+  const [activeModule, setActiveModule] = useState<AnalysisModule>(initialModule);
+  const meta = MODULE_META[activeModule];
   const Icon = meta.icon;
 
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [notes, setNotes] = useState<string>("");
   const [dragActive, setDragActive] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [optimizationNote, setOptimizationNote] = useState<string | null>(null);
@@ -127,6 +153,10 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<AnalysisResponsePayload | null>(null);
   const [health, setHealth] = useState<HealthResponseSummary | null>(null);
+
+  useEffect(() => {
+    setActiveModule(initialModule);
+  }, [initialModule]);
 
   useEffect(() => {
     let cancelled = false;
@@ -141,7 +171,7 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
     return () => {
       cancelled = true;
     };
-  }, [module]);
+  }, [activeModule]);
 
   const nvidiaReachable = health ? Boolean(health.nvidiaApi?.reachable) : null;
 
@@ -213,7 +243,7 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
 
   async function handleAnalyze() {
     if (!file) {
-      setValidationError("Please select an image before running analysis.");
+      setValidationError("Please upload or select a skin photo before running analysis.");
       return;
     }
 
@@ -223,6 +253,9 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
     try {
       const formData = new FormData();
       formData.append("image", file);
+      if (notes.trim()) {
+        formData.append("notes", notes.trim());
+      }
 
       const response = await fetch(meta.endpoint, {
         method: "POST",
@@ -249,10 +282,51 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
     }
   }
 
-  return (
-    <div className="surface-grid min-h-[calc(100vh-12rem)] py-10 sm:py-12">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 space-y-7">
-        {/* Header */}
+  const content = (
+    <div className="space-y-6">
+      {/* Header or Embedded Mode Switcher */}
+      {embedded ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-xl sm:text-2xl font-bold text-slate-900">
+              {meta.title}
+            </h2>
+            <p className="text-sm text-slate-600 mt-1">{meta.subtitle}</p>
+          </div>
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 shrink-0 self-start">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveModule("disease");
+                setResult(null);
+                setApiError(null);
+              }}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                activeModule === "disease"
+                  ? "bg-teal-600 text-white shadow-xs"
+                  : "text-slate-700 hover:text-teal-700"
+              }`}
+            >
+              Skin Conditions & Solutions
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveModule("lesion");
+                setResult(null);
+                setApiError(null);
+              }}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                activeModule === "lesion"
+                  ? "bg-violet-600 text-white shadow-xs"
+                  : "text-slate-700 hover:text-violet-700"
+              }`}
+            >
+              Mole / Lesion Check
+            </button>
+          </div>
+        </div>
+      ) : (
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div className="space-y-2.5 max-w-3xl">
             <span
@@ -269,210 +343,262 @@ export function AnalysisWorkspace({ module }: AnalysisWorkspaceProps) {
 
           <div className="flex flex-wrap gap-2">
             <Link
-              href={module === "disease" ? "/analyze/lesion" : "/analyze/disease"}
+              href={activeModule === "disease" ? "/analyze/lesion" : "/analyze/disease"}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-teal-300 hover:text-teal-700 transition"
             >
-              Switch to {module === "disease" ? "Module B (Lesion)" : "Module A (Disease)"}
+              Switch to{" "}
+              {activeModule === "disease"
+                ? "Module B (Lesion / Mole)"
+                : "Module A (All Skin Conditions)"}
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
         </div>
+      )}
 
-        {/* Service Status Strip */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <p className="text-xs font-medium text-slate-500">NVIDIA Vision API</p>
-            <div className="mt-1.5 flex items-center gap-2">
-              {nvidiaReachable === null ? (
-                <span className="text-sm font-semibold text-slate-500">Checking...</span>
-              ) : nvidiaReachable ? (
+      {/* Service Status Strip */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <p className="text-xs font-medium text-slate-500">NVIDIA Vision API</p>
+          <div className="mt-1.5 flex items-center gap-2">
+            {nvidiaReachable === null ? (
+              <span className="text-sm font-semibold text-slate-500">Checking...</span>
+            ) : nvidiaReachable ? (
+              <>
+                <CheckCircle2 className="h-4 w-4 text-teal-600 shrink-0" />
+                <span className="text-sm font-semibold text-teal-700 truncate">
+                  Connected ({health?.nvidiaApi?.visionModel})
+                </span>
+              </>
+            ) : (
+              <>
+                <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+                <span className="text-sm font-semibold text-rose-800">
+                  {health?.nvidiaApi?.configured && health.nvidiaApi.keyFormatValid === false
+                    ? "Invalid NVIDIA_API_KEY Format"
+                    : "API Key Missing / Unreachable"}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <p className="text-xs font-medium text-slate-500">Backend Pipeline</p>
+          <div className="mt-1.5 flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 text-teal-600 shrink-0" />
+            <span className="text-sm font-semibold text-slate-800">
+              Node.js + Sharp + NVIDIA VL
+            </span>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <p className="text-xs font-medium text-slate-500">
+            {activeModule === "disease" ? "Conditions Covered" : `Target Categories (${meta.classes.length})`}
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {meta.classes.slice(0, 6).map((cls) => (
+              <span
+                key={cls}
+                className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700"
+              >
+                {cls}
+              </span>
+            ))}
+            {activeModule === "disease" && (
+              <span className="rounded-md bg-teal-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-teal-700">
+                + All Skin Issues
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <MedicalDisclaimerBanner
+        compact
+        domainWarning={activeModule === "lesion" ? meta.domainNote : undefined}
+      />
+
+      {/* Upload & Preview Panel */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="lg:col-span-7 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-lg font-bold text-slate-900">1. Upload Skin Photo</h3>
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-teal-700">
+              <ShieldCheck className="h-4 w-4" />
+              EXIF stripped • Never saved
+            </span>
+          </div>
+
+          <label
+            htmlFor={`skin-upload-input-${activeModule}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragActive(true);
+            }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={onDrop}
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-7 text-center transition-all ${
+              dragActive
+                ? "border-teal-500 bg-teal-50/70"
+                : "border-slate-300 bg-slate-50/50 hover:border-teal-400 hover:bg-teal-50/30"
+            }`}
+          >
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-100 to-violet-100 text-teal-700 mb-3">
+              <UploadCloud className="h-6 w-6" />
+            </div>
+            <p className="text-sm font-semibold text-slate-800">
+              Click to browse or drag & drop a skin photo here
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              JPEG, PNG, or WebP • Auto-optimizes large phone photos • Min 128×128 px
+            </p>
+            <input
+              id={`skin-upload-input-${activeModule}`}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={onFileInputChange}
+              className="sr-only"
+            />
+          </label>
+
+          {/* Optional Symptom / Skin Description */}
+          <div className="space-y-2">
+            <label
+              htmlFor={`skin-notes-${activeModule}`}
+              className="flex items-center gap-1.5 text-xs font-semibold text-slate-700"
+            >
+              <MessageSquareText className="h-3.5 w-3.5 text-teal-600" />
+              Describe your skin concern or symptoms (optional)
+            </label>
+            <input
+              id={`skin-notes-${activeModule}`}
+              type="text"
+              maxLength={500}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="e.g., My skin is dry and has a flaky patch on my cheek..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none"
+            />
+            {activeModule === "disease" && (
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {QUICK_NOTE_CHIPS.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => setNotes(chip)}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:border-teal-300 hover:bg-teal-50/60 hover:text-teal-800 transition"
+                  >
+                    + {chip}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {optimizationNote && (
+            <div className="rounded-xl border border-teal-200 bg-teal-50/60 px-4 py-2.5 text-xs text-teal-900">
+              {optimizationNote}
+            </div>
+          )}
+
+          {validationError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+              {validationError}
+            </div>
+          )}
+
+          {apiError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+              {apiError}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <p className="text-xs text-slate-500 max-w-md">{meta.domainNote}</p>
+            <button
+              type="button"
+              onClick={handleAnalyze}
+              disabled={!file || loading}
+              className={`inline-flex items-center gap-2 rounded-xl bg-gradient-to-r ${meta.accentClass} px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50`}
+            >
+              {loading ? (
                 <>
-                  <CheckCircle2 className="h-4 w-4 text-teal-600 shrink-0" />
-                  <span className="text-sm font-semibold text-teal-700">
-                    Connected ({health?.nvidiaApi?.visionModel})
-                  </span>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Analyzing Skin & Generating Solution...
                 </>
               ) : (
                 <>
-                  <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
-                  <span className="text-sm font-semibold text-rose-800">
-                    {health?.nvidiaApi?.configured && health.nvidiaApi.keyFormatValid === false
-                      ? "Invalid NVIDIA_API_KEY Format"
-                      : "API Key Missing / Unreachable"}
-                  </span>
+                  <Icon className="h-4 w-4" />
+                  Analyze Skin & Get Solution
                 </>
               )}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <p className="text-xs font-medium text-slate-500">Backend Pipeline</p>
-            <div className="mt-1.5 flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-teal-600 shrink-0" />
-              <span className="text-sm font-semibold text-slate-800">
-                Node.js + Sharp + Zod
-              </span>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <p className="text-xs font-medium text-slate-500">Target Categories ({meta.classes.length})</p>
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {meta.classes.map((cls) => (
-                <span
-                  key={cls}
-                  className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700"
-                >
-                  {cls}
-                </span>
-              ))}
-            </div>
+            </button>
           </div>
         </div>
 
-        <MedicalDisclaimerBanner
-          compact
-          domainWarning={module === "lesion" ? meta.domainNote : undefined}
-        />
-
-        {/* Upload & Preview Panel */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-7 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-slate-900">1. Upload Image</h2>
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-teal-700">
-                <ShieldCheck className="h-4 w-4" />
-                EXIF stripped • Never saved
-              </span>
-            </div>
-
-            <label
-              htmlFor="skin-upload-input"
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragActive(true);
-              }}
-              onDragLeave={() => setDragActive(false)}
-              onDrop={onDrop}
-              className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 text-center transition-all ${
-                dragActive
-                  ? "border-teal-500 bg-teal-50/70"
-                  : "border-slate-300 bg-slate-50/50 hover:border-teal-400 hover:bg-teal-50/30"
-              }`}
-            >
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-100 to-violet-100 text-teal-700 mb-3">
-                <UploadCloud className="h-6 w-6" />
-              </div>
-              <p className="text-sm font-semibold text-slate-800">
-                Click to browse or drag & drop an image here
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                JPEG, PNG, or WebP • Auto-optimizes large mobile photos • Min 128×128 px
-              </p>
-              <input
-                id="skin-upload-input"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={onFileInputChange}
-                className="sr-only"
-              />
-            </label>
-
-            {optimizationNote && (
-              <div className="rounded-xl border border-teal-200 bg-teal-50/60 px-4 py-2.5 text-xs text-teal-900">
-                {optimizationNote}
-              </div>
-            )}
-
-            {validationError && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-                {validationError}
-              </div>
-            )}
-
-            {apiError && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-                {apiError}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <p className="text-xs text-slate-500 max-w-md">{meta.domainNote}</p>
+        {/* Preview Box */}
+        <div className="lg:col-span-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs flex flex-col justify-between space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-lg font-bold text-slate-900">2. Image Preview</h3>
+            {file && (
               <button
                 type="button"
-                onClick={handleAnalyze}
-                disabled={!file || loading}
-                className={`inline-flex items-center gap-2 rounded-xl bg-gradient-to-r ${meta.accentClass} px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50`}
+                onClick={() => void handleSelectedFile(null)}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
               >
-                {loading ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Analyzing with NVIDIA Vision...
-                  </>
-                ) : (
-                  <>
-                    <Icon className="h-4 w-4" />
-                    Analyze Image
-                  </>
-                )}
+                <X className="h-3.5 w-3.5" />
+                Clear
               </button>
-            </div>
-          </div>
-
-          {/* Preview Box */}
-          <div className="lg:col-span-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs flex flex-col justify-between space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-slate-900">2. Image Preview</h2>
-              {file && (
-                <button
-                  type="button"
-                  onClick={() => void handleSelectedFile(null)}
-                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                >
-                  <X className="h-3.5 w-3.5" />
-                  Clear
-                </button>
-              )}
-            </div>
-
-            {previewUrl && file ? (
-              <div className="space-y-3">
-                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-900/5">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={previewUrl}
-                    alt="Selected skin image preview"
-                    className="h-56 w-full object-contain bg-slate-50"
-                  />
-                </div>
-                <div className="rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 flex items-center justify-between">
-                  <span className="truncate font-medium text-slate-800 max-w-[200px]">
-                    {file.name}
-                  </span>
-                  <span className="font-mono">
-                    {(file.size / 1024).toFixed(1)} KB
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-slate-100 bg-slate-50/70 p-8 text-center min-h-[220px]">
-                <FileImage className="h-10 w-10 text-slate-300 mb-2" />
-                <p className="text-sm font-medium text-slate-500">No image selected</p>
-                <p className="text-xs text-slate-400 mt-1">
-                  Your image preview will appear here prior to server processing.
-                </p>
-              </div>
             )}
           </div>
-        </div>
 
-        {/* Result Area */}
-        {result && (
-          <section className="space-y-4 pt-2" aria-live="polite">
-            <AnalysisResultCard payload={result} imagePreviewUrl={previewUrl} />
-          </section>
-        )}
+          {previewUrl && file ? (
+            <div className="space-y-3">
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-900/5">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={previewUrl}
+                  alt="Selected skin image preview"
+                  className="h-60 w-full object-contain bg-slate-50"
+                />
+              </div>
+              <div className="rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 flex items-center justify-between">
+                <span className="truncate font-medium text-slate-800 max-w-[200px]">
+                  {file.name}
+                </span>
+                <span className="font-mono">{(file.size / 1024).toFixed(1)} KB</span>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-slate-100 bg-slate-50/70 p-8 text-center min-h-[240px]">
+              <FileImage className="h-10 w-10 text-slate-300 mb-2" />
+              <p className="text-sm font-medium text-slate-500">No image selected</p>
+              <p className="text-xs text-slate-400 mt-1">
+                Upload a photo to detect skin issues and generate your care solution.
+              </p>
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* Result Area */}
+      {result && (
+        <section className="space-y-4 pt-2" aria-live="polite">
+          <AnalysisResultCard payload={result} imagePreviewUrl={previewUrl} />
+        </section>
+      )}
+    </div>
+  );
+
+  if (embedded) {
+    return content;
+  }
+
+  return (
+    <div className="surface-grid min-h-[calc(100vh-12rem)] py-10 sm:py-12">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">{content}</div>
     </div>
   );
 }

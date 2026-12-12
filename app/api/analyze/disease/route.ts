@@ -3,7 +3,7 @@ import { handleModuleAnalyzeRequest } from "@/lib/api/analyze-handler";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 45;
+export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
   return handleModuleAnalyzeRequest(request, "disease");

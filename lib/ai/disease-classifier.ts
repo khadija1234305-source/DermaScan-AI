@@ -3,8 +3,7 @@ import { executeModuleAnalysis } from "./run-analysis-pipeline";
 import type { AnalysisResponsePayload, ModuleMetadata } from "./types";
 
 /**
- * Module A: Skin Disease Visual Analysis
- * Target categories: Acne, Eczema, Psoriasis, Rosacea, Unable to assess
+ * Module A: Comprehensive Skin Disease, Skin Type & Care Solution Analysis
  */
 export function getDiseaseModuleMetadata(): ModuleMetadata {
   return getModuleMetadata("disease");
@@ -12,7 +11,8 @@ export function getDiseaseModuleMetadata(): ModuleMetadata {
 
 export async function analyzeSkinDiseaseImage(
   imageBuffer: Buffer,
-  sizeBytes: number
+  sizeBytes: number,
+  userNotes?: string | null
 ): Promise<AnalysisResponsePayload> {
-  return executeModuleAnalysis("disease", imageBuffer, sizeBytes);
+  return executeModuleAnalysis("disease", imageBuffer, sizeBytes, userNotes);
 }

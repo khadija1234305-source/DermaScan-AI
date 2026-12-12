@@ -49,10 +49,13 @@ export async function handleModuleAnalyzeRequest(
 
   try {
     const validatedFile = await validateUploadedImageFile(formData.get("image"));
+    const rawNotes = formData.get("notes");
+    const userNotes = typeof rawNotes === "string" ? rawNotes.trim().slice(0, 500) : null;
+
     const result =
       module === "disease"
-        ? await analyzeSkinDiseaseImage(validatedFile.buffer, validatedFile.sizeBytes)
-        : await analyzeSkinLesionImage(validatedFile.buffer, validatedFile.sizeBytes);
+        ? await analyzeSkinDiseaseImage(validatedFile.buffer, validatedFile.sizeBytes, userNotes)
+        : await analyzeSkinLesionImage(validatedFile.buffer, validatedFile.sizeBytes, userNotes);
 
     console.info(
       `[DermaScan][API] requestId=${result.requestId} module=${module} status=${result.assessmentStatus} nvidiaError=${result.nvidiaAnalysis.errorCode ?? "none"}`

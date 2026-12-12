@@ -11,16 +11,18 @@ export default function LibraryPage() {
   const [filter, setFilter] = useState<FilterMode>("all");
   const [query, setQuery] = useState("");
 
+  const totalCount = DISEASE_CLASSES.length + LESION_CLASSES.length;
+
   const combined = useMemo(() => {
     const diseaseItems = DISEASE_CLASSES.map((c) => ({
       ...c,
       module: "disease" as const,
-      moduleLabel: "Module A • Skin Disease",
+      moduleLabel: "Skin Condition & Care",
     }));
     const lesionItems = LESION_CLASSES.map((c) => ({
       ...c,
       module: "lesion" as const,
-      moduleLabel: "Module B • HAM10000 Dermoscopic",
+      moduleLabel: "Pigmented Lesion Reference",
     }));
 
     const pool =
@@ -53,9 +55,9 @@ export default function LibraryPage() {
             Educational Skin Library
           </h1>
           <p className="text-slate-600 text-base leading-relaxed">
-            Explore the 5 Module A inflammatory skin categories and 7 Module B HAM10000
-            dermoscopic lesion classes, including literature features, differentials, and
-            dermatologist consultation guidance.
+            Explore visual patterns, practical care solutions, helpful ingredients, and
+            dermatologist guidance across {DISEASE_CLASSES.length} common skin conditions and{" "}
+            {LESION_CLASSES.length} lesion reference classes.
           </p>
         </div>
 
@@ -66,9 +68,9 @@ export default function LibraryPage() {
           <div className="flex flex-wrap gap-2">
             {(
               [
-                { id: "all", label: "All Categories (12)" },
-                { id: "disease", label: "Module A: Skin Disease (5)" },
-                { id: "lesion", label: "Module B: HAM10000 (7)" },
+                { id: "all", label: `All Categories (${totalCount})` },
+                { id: "disease", label: `Skin Conditions (${DISEASE_CLASSES.length})` },
+                { id: "lesion", label: `Lesion Reference (${LESION_CLASSES.length})` },
               ] as const
             ).map((tab) => (
               <button
@@ -92,7 +94,7 @@ export default function LibraryPage() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search code or condition..."
+              placeholder="Search dry skin, acne, eczema..."
               className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none"
             />
           </div>
@@ -147,6 +149,19 @@ export default function LibraryPage() {
                     ))}
                   </ul>
                 </div>
+
+                {item.careSolutions.length > 0 && (
+                  <div className="rounded-2xl bg-emerald-50/40 p-3.5 border border-emerald-100 space-y-1.5">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-emerald-800">
+                      General Care Solutions
+                    </p>
+                    <ul className="list-disc pl-4 text-xs text-slate-700 space-y-1">
+                      {item.careSolutions.slice(0, 3).map((sol) => (
+                        <li key={sol}>{sol}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
 
               <div className="rounded-2xl border border-teal-100 bg-teal-50/50 p-3.5 text-xs text-teal-950 flex items-start gap-2">

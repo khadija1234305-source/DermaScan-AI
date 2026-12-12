@@ -5,6 +5,11 @@ export type AssessmentStatus =
   | "unable_to_assess"
   | "api_error";
 
+export type SkinStatus =
+  | "healthy"
+  | "issue_detected"
+  | "unable_to_assess";
+
 export type UrgencyGuidanceLevel =
   | "informational"
   | "routine_dermatology"
@@ -17,6 +22,9 @@ export interface ClassDefinition {
   educationalOverview: string;
   typicalVisualFeatures: string[];
   differentialConsiderations: string[];
+  careSolutions: string[];
+  helpfulIngredients: string[];
+  thingsToAvoid: string[];
   consultationGuidance: string;
   urgencyLevel: UrgencyGuidanceLevel;
 }
@@ -67,11 +75,32 @@ export interface NvidiaVisionResult {
   imageSuitable: boolean | null;
   appearsDermoscopic: boolean | null;
   imageDomain: "clinical_skin" | "dermoscopic" | "non_skin" | "unclear" | "not_checked";
+  skinStatus: SkinStatus | null;
   suggestedCategory: string | null;
+  detectedCondition: string | null;
+  skinType: string | null;
+  severity: string | null;
+  possibleConditions: string[];
   visualObservations: string[];
   reasoningSummary: string | null;
+  recommendedSolutions: string[];
+  helpfulIngredients: string[];
+  thingsToAvoid: string[];
+  whenToSeeDoctor: string | null;
   qualityIssues: string[];
   latencyMs: number | null;
+}
+
+export interface SkinCarePlan {
+  skinStatus: SkinStatus;
+  detectedCondition: string;
+  skinType: string;
+  severity: string;
+  possibleConditions: string[];
+  recommendedSolutions: string[];
+  helpfulIngredients: string[];
+  thingsToAvoid: string[];
+  whenToSeeDoctor: string;
 }
 
 export interface AnalysisResponsePayload {
@@ -82,6 +111,8 @@ export interface AnalysisResponsePayload {
     code: string;
     label: string;
   } | null;
+  carePlan: SkinCarePlan | null;
+  userNotes: string | null;
   unableToAssessReason: string | null;
   apiErrorReason: string | null;
   educationalInfo: ClassDefinition | null;

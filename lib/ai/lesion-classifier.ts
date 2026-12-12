@@ -12,7 +12,8 @@ export function getLesionModuleMetadata(): ModuleMetadata {
 
 export async function analyzeSkinLesionImage(
   imageBuffer: Buffer,
-  sizeBytes: number
+  sizeBytes: number,
+  userNotes?: string | null
 ): Promise<AnalysisResponsePayload> {
-  return executeModuleAnalysis("lesion", imageBuffer, sizeBytes);
+  return executeModuleAnalysis("lesion", imageBuffer, sizeBytes, userNotes);
 }

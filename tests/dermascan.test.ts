@@ -3,7 +3,7 @@ import test from "node:test";
 import sharp from "sharp";
 import { preprocessSkinImage, ImagePreprocessingError } from "../lib/ai/image-preprocessing";
 import { getModuleMetadata, MEDICAL_DISCLAIMER_TEXT } from "../lib/ai/model-metadata";
-import { extractJsonObject } from "../lib/ai/nvidia-client";
+import { extractJsonObject, getVisionConfigFromEnv } from "../lib/ai/nvidia-client";
 import { buildValidatedPredictionResponse } from "../lib/ai/prediction-validator";
 import { checkRateLimit } from "../lib/security/rate-limit";
 import { UploadValidationError, validateUploadedImageFile } from "../lib/security/upload-validation";
@@ -21,15 +21,17 @@ async function createSampleRgbPng(width = 256, height = 256): Promise<Buffer> {
   return sharp(raw, { raw: { width, height, channels: 3 } }).png().toBuffer();
 }
 
-test("module metadata preserves independent Disease and Lesion taxonomies", () => {
+test("module metadata covers broad skin conditions and 7 lesion classes", () => {
   const disease = getModuleMetadata("disease");
   const lesion = getModuleMetadata("lesion");
 
-  assert.equal(disease.classes.length, 5);
-  assert.deepEqual(
-    disease.classes.map((c) => c.code),
-    ["Acne", "Eczema", "Psoriasis", "Rosacea", "Unable to assess"]
-  );
+  const codes = disease.classes.map((c) => c.code);
+  assert.ok(codes.includes("Dry Skin"));
+  assert.ok(codes.includes("Oily Skin"));
+  assert.ok(codes.includes("Acne"));
+  assert.ok(codes.includes("Eczema"));
+  assert.ok(codes.includes("Healthy Skin"));
+  assert.ok(codes.includes("Unable to assess"));
   assert.equal(disease.isClinicallyValidated, false);
 
   assert.equal(lesion.classes.length, 7);
@@ -40,7 +42,7 @@ test("module metadata preserves independent Disease and Lesion taxonomies", () =
   assert.equal(lesion.isClinicallyValidated, false);
 });
 
-test("preprocessSkinImage strips EXIF, resizes to max 1024px, and produces a sanitized JPEG buffer", async () => {
+test("preprocessSkinImage strips EXIF, resizes to max 1024px, and allows smooth skin photos", async () => {
   const pngBuffer = await createSampleRgbPng(1500, 1200);
   const result = await preprocessSkinImage(pngBuffer, pngBuffer.length);
 
@@ -86,15 +88,24 @@ test("prediction validator returns api_error without fake predictions when NVIDI
     quality: preprocessed.quality,
     nvidiaAnalysis: {
       success: false,
-      modelUsed: "google/gemma-3-12b-it",
+      modelUsed: "nvidia/nemotron-3.5-super-vl:free",
       errorCode: "UNAUTHORIZED",
       errorMessage: "Invalid NVIDIA API key.",
       imageSuitable: null,
       appearsDermoscopic: null,
       imageDomain: "not_checked",
+      skinStatus: null,
       suggestedCategory: null,
+      detectedCondition: null,
+      skinType: null,
+      severity: null,
+      possibleConditions: [],
       visualObservations: [],
       reasoningSummary: null,
+      recommendedSolutions: [],
+      helpfulIngredients: [],
+      thingsToAvoid: [],
+      whenToSeeDoctor: null,
       qualityIssues: [],
       latencyMs: 95,
     },
@@ -102,6 +113,7 @@ test("prediction validator returns api_error without fake predictions when NVIDI
 
   assert.equal(response.assessmentStatus, "api_error");
   assert.equal(response.predictedCategory, null);
+  assert.equal(response.carePlan, null);
   assert.equal(response.apiErrorReason, "Invalid NVIDIA API key.");
   assert.equal(response.medicalDisclaimer, MEDICAL_DISCLAIMER_TEXT);
 });
@@ -116,15 +128,24 @@ test("prediction validator returns unable_to_assess when NVIDIA marks image unsu
     quality: preprocessed.quality,
     nvidiaAnalysis: {
       success: true,
-      modelUsed: "google/gemma-3-12b-it",
+      modelUsed: "nvidia/nemotron-3.5-super-vl:free",
       errorCode: null,
       errorMessage: null,
       imageSuitable: false,
       appearsDermoscopic: false,
       imageDomain: "non_skin",
+      skinStatus: "unable_to_assess",
       suggestedCategory: "Unable to assess",
+      detectedCondition: "Unable to assess",
+      skinType: "Unknown",
+      severity: "Unknown",
+      possibleConditions: [],
       visualObservations: ["No visible human skin lesion in frame"],
       reasoningSummary: "Image does not contain a visible skin lesion.",
+      recommendedSolutions: [],
+      helpfulIngredients: [],
+      thingsToAvoid: [],
+      whenToSeeDoctor: null,
       qualityIssues: ["Non-skin content"],
       latencyMs: 210,
     },
@@ -135,7 +156,7 @@ test("prediction validator returns unable_to_assess when NVIDIA marks image unsu
   assert.match(response.unableToAssessReason ?? "", /does not contain a visible skin lesion/i);
 });
 
-test("prediction validator maps valid NVIDIA Vision API response to educational info", async () => {
+test("prediction validator builds carePlan and solutions for dry skin patch detection", async () => {
   const pngBuffer = await createSampleRgbPng(256, 256);
   const preprocessed = await preprocessSkinImage(pngBuffer, pngBuffer.length);
 
@@ -143,26 +164,60 @@ test("prediction validator maps valid NVIDIA Vision API response to educational 
     requestId: "test-req-3",
     module: "disease",
     quality: preprocessed.quality,
+    userNotes: "my skin is dry and has a patch on it",
     nvidiaAnalysis: {
       success: true,
-      modelUsed: "google/gemma-3-12b-it",
+      modelUsed: "nvidia/nemotron-3.5-super-vl:free",
       errorCode: null,
       errorMessage: null,
       imageSuitable: true,
       appearsDermoscopic: false,
       imageDomain: "clinical_skin",
-      suggestedCategory: "Psoriasis",
-      visualObservations: ["Well-demarcated erythematous plaques", "Silvery surface scale"],
-      reasoningSummary: "Visual appearance shares educational features commonly seen in plaque psoriasis.",
+      skinStatus: "issue_detected",
+      suggestedCategory: "Dry Skin",
+      detectedCondition: "Dry Skin with Localized Flaky Patch",
+      skinType: "Dry / Sensitive",
+      severity: "Mild",
+      possibleConditions: ["Dry Skin (Xerosis)", "Eczema", "Contact Dermatitis"],
+      visualObservations: ["Localized dry flaking patch", "Mild surface dullness and redness"],
+      reasoningSummary:
+        "Visible fine flaking and mild redness align with barrier dryness and a localized dry patch.",
+      recommendedSolutions: [
+        "Use a gentle soap-free hydrating cleanser with lukewarm water.",
+        "Apply a fragrance-free ceramide cream immediately after washing.",
+      ],
+      helpfulIngredients: ["Ceramides", "Colloidal Oatmeal", "Hyaluronic Acid"],
+      thingsToAvoid: ["Hot water", "Fragranced products"],
+      whenToSeeDoctor: "See a dermatologist if the patch oozes, cracks deeply, or worsens.",
       qualityIssues: [],
       latencyMs: 320,
     },
   });
 
   assert.equal(response.assessmentStatus, "assessed");
-  assert.equal(response.predictedCategory?.code, "Psoriasis");
-  assert.equal(response.educationalInfo?.code, "Psoriasis");
-  assert.equal(response.nvidiaAnalysis.visualObservations.length, 2);
+  assert.equal(response.predictedCategory?.code, "Dry Skin");
+  assert.equal(response.carePlan?.detectedCondition, "Dry Skin with Localized Flaky Patch");
+  assert.equal(response.carePlan?.skinType, "Dry / Sensitive");
+  assert.equal(response.carePlan?.recommendedSolutions.length, 2);
+  assert.equal(response.educationalInfo?.code, "Dry Skin");
+  assert.equal(response.userNotes, "my skin is dry and has a patch on it");
+});
+
+test("getVisionConfigFromEnv maps unstable OpenRouter nano model to working super-vl model", () => {
+  const prevKey = process.env.NVIDIA_API_KEY;
+  const prevUrl = process.env.VISION_API_BASE_URL;
+  const prevModel = process.env.VISION_MODEL;
+
+  process.env.NVIDIA_API_KEY = "sk-or-v1-test-placeholder-key";
+  process.env.VISION_API_BASE_URL = "https://openrouter.ai/api/v1";
+  process.env.VISION_MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free";
+
+  const cfg = getVisionConfigFromEnv();
+  assert.equal(cfg.model, "nvidia/nemotron-3.5-super-vl:free");
+
+  process.env.NVIDIA_API_KEY = prevKey;
+  process.env.VISION_API_BASE_URL = prevUrl;
+  process.env.VISION_MODEL = prevModel;
 });
 
 test("rate limiter enforces sliding window limit", () => {

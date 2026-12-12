@@ -114,26 +114,27 @@ export async function preprocessSkinImage(
     grayRaw.info.height
   );
 
-  if (brightnessMean < 22) {
-    qualityWarnings.push("Image appears severely under-exposed / too dark for reliable visual inspection.");
-  } else if (brightnessMean > 242) {
-    qualityWarnings.push("Image appears severely over-exposed / washed out.");
+  if (brightnessMean < 20) {
+    qualityWarnings.push("Image appears quite dark; brighter indirect lighting may improve visual clarity.");
+  } else if (brightnessMean > 245) {
+    qualityWarnings.push("Image appears very bright / washed out.");
   }
 
-  if (contrastStd < 10) {
+  if (contrastStd < 8) {
     qualityWarnings.push("Image has very low contrast or appears nearly uniform/blank.");
   }
 
-  if (sharpnessProxy < 25) {
-    qualityWarnings.push("Image appears blurry or lacks clear surface texture detail.");
+  if (sharpnessProxy < 15) {
+    qualityWarnings.push("Image appears soft-focus; a closer, well-lit photo can reveal finer skin texture.");
   }
 
+  // Only block truly blank, solid-color, or extreme-strip uploads from reaching Vision API;
+  // smooth or softly lit skin photos should still be analyzed by the multimodal AI.
   const passesBasicQuality =
-    aspectRatio <= MAX_ASPECT_RATIO &&
-    brightnessMean >= 22 &&
-    brightnessMean <= 242 &&
-    contrastStd >= 10 &&
-    sharpnessProxy >= 25;
+    aspectRatio <= 5 &&
+    brightnessMean >= 5 &&
+    brightnessMean <= 253 &&
+    contrastStd >= 2;
 
   const quality: ImageQualityMetrics = {
     width,

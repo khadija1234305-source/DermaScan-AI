@@ -1,58 +1,116 @@
 import { z } from "zod";
-import type { AnalysisModule, NvidiaErrorCode, NvidiaVisionResult } from "./types";
+import type {
+  AnalysisModule,
+  NvidiaErrorCode,
+  NvidiaVisionResult,
+  SkinStatus,
+} from "./types";
 
 const NVIDIA_DIRECT_BASE_URL = "https://integrate.api.nvidia.com/v1";
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 const DEFAULT_NVIDIA_MODEL = "google/gemma-3-12b-it";
-const DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free";
-const OPENROUTER_FALLBACK_MODEL = "nvidia/nemotron-3.5-super-vl:free";
-
-const DiseaseCategorySchema = z.enum([
-  "Acne",
-  "Eczema",
-  "Psoriasis",
-  "Rosacea",
-  "Unable to assess",
+const DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3.5-super-vl:free";
+const OPENROUTER_FALLBACK_MODELS = [
+  "nvidia/nemotron-3.5-super-vl:free",
+  "nvidia/nemotron-3.5-super-vl",
+  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+];
+const BROKEN_OR_UNSTABLE_OPENROUTER_MODELS = new Set([
+  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
 ]);
 
-const LesionCategorySchema = z.enum([
-  "MEL",
-  "NV",
-  "BCC",
-  "AKIEC",
-  "BKL",
-  "DF",
-  "VASC",
-  "Unable to assess",
-]);
+const StringListField = z
+  .union([z.array(z.string()), z.string(), z.null(), z.undefined()])
+  .transform((val) => {
+    if (!val) return [];
+    const arr = Array.isArray(val) ? val : [val];
+    return arr.map((s) => String(s).trim()).filter(Boolean).slice(0, 8);
+  });
 
-function makeVisionResponseSchema<T extends z.ZodTypeAny>(categorySchema: T) {
+const SkinStatusSchema = z
+  .string()
+  .optional()
+  .default("issue_detected")
+  .transform((val): SkinStatus => {
+    const lower = val.trim().toLowerCase();
+    if (lower.includes("healthy") || lower.includes("normal") || lower.includes("clear")) {
+      return "healthy";
+    }
+    if (lower.includes("unable") || lower.includes("unclear") || lower.includes("non_skin")) {
+      return "unable_to_assess";
+    }
+    return "issue_detected";
+  });
+
+const LesionCategorySchema = z
+  .string()
+  .trim()
+  .min(1)
+  .transform((val) => {
+    const upper = val.toUpperCase();
+    const allowed = ["MEL", "NV", "BCC", "AKIEC", "BKL", "DF", "VASC"];
+    for (const code of allowed) {
+      if (upper === code || upper.includes(code)) return code;
+    }
+    return "Unable to assess";
+  });
+
+function makeVisionResponseSchema(isLesion: boolean) {
   return z.object({
     image_suitable: z.boolean().default(true),
     appears_dermoscopic: z.boolean().default(false),
     image_domain: z
       .enum(["clinical_skin", "dermoscopic", "non_skin", "unclear"])
+      .catch("unclear")
       .default("unclear"),
-    suggested_category: categorySchema,
-    visual_observations: z
-      .union([z.array(z.string()), z.string()])
-      .transform((val) =>
-        (Array.isArray(val) ? val : [val]).map((s) => s.trim()).filter(Boolean).slice(0, 8)
-      )
-      .refine((arr) => arr.length >= 1, "At least one visual observation is required."),
-    reasoning_summary: z.string().trim().min(1).max(1200),
-    quality_issues: z
-      .union([z.array(z.string()), z.string()])
+    skin_status: SkinStatusSchema,
+    detected_condition: z
+      .string()
+      .trim()
       .optional()
-      .default([])
-      .transform((val) =>
-        (Array.isArray(val) ? val : [val]).map((s) => s.trim()).filter(Boolean).slice(0, 8)
-      ),
+      .default("")
+      .transform((val) => val.slice(0, 140)),
+    suggested_category: isLesion
+      ? LesionCategorySchema
+      : z
+          .string()
+          .trim()
+          .min(1)
+          .max(120)
+          .catch("Skin Condition"),
+    skin_type: z
+      .string()
+      .trim()
+      .optional()
+      .default("Not specified")
+      .transform((val) => val.slice(0, 80) || "Not specified"),
+    severity: z
+      .string()
+      .trim()
+      .optional()
+      .default("Mild")
+      .transform((val) => val.slice(0, 60) || "Mild"),
+    possible_conditions: StringListField,
+    visual_observations: StringListField.refine(
+      (arr) => arr.length >= 1,
+      "At least one visual observation is required."
+    ),
+    reasoning_summary: z.string().trim().min(1).max(1500),
+    recommended_solutions: StringListField,
+    helpful_ingredients: StringListField,
+    things_to_avoid: StringListField,
+    when_to_see_doctor: z
+      .string()
+      .trim()
+      .optional()
+      .default("")
+      .transform((val) => val.slice(0, 700)),
+    quality_issues: StringListField,
   });
 }
 
-const DiseaseVisionResponseSchema = makeVisionResponseSchema(DiseaseCategorySchema);
-const LesionVisionResponseSchema = makeVisionResponseSchema(LesionCategorySchema);
+const DiseaseVisionResponseSchema = makeVisionResponseSchema(false);
+const LesionVisionResponseSchema = makeVisionResponseSchema(true);
 
 export interface NvidiaHealthStatus {
   configured: boolean;
@@ -100,15 +158,18 @@ export function getVisionConfigFromEnv() {
       process.env.NVIDIA_SCREENING_MODEL
   );
 
-  // If using OpenRouter with a bare NVIDIA model ID, map cleanly to a verified image-capable OpenRouter NVIDIA VL model
+  // Map legacy/unstable defaults cleanly to a verified working OpenRouter NVIDIA VL model
   let model = explicitModel || (usingOpenRouter ? DEFAULT_OPENROUTER_MODEL : DEFAULT_NVIDIA_MODEL);
-  if (usingOpenRouter && model === DEFAULT_NVIDIA_MODEL && !explicitBaseUrl.includes("nvidia.com")) {
+  if (
+    usingOpenRouter &&
+    (model === DEFAULT_NVIDIA_MODEL || BROKEN_OR_UNSTABLE_OPENROUTER_MODELS.has(model))
+  ) {
     model = DEFAULT_OPENROUTER_MODEL;
   }
 
   const timeoutMs = Math.max(
-    5000,
-    Number.parseInt(process.env.NVIDIA_REQUEST_TIMEOUT_MS ?? "30000", 10) || 30000
+    8000,
+    Number.parseInt(process.env.NVIDIA_REQUEST_TIMEOUT_MS ?? "38000", 10) || 38000
   );
 
   return {
@@ -185,7 +246,10 @@ export async function checkNvidiaHealth(): Promise<NvidiaHealthStatus> {
         models = data.data ?? [];
       }
 
-      const matchedModel = models.find((m) => m.id === model);
+      const matchedModel =
+        models.find((m) => m.id === model) ||
+        models.find((m) => OPENROUTER_FALLBACK_MODELS.includes(m.id ?? ""));
+      const effectiveModel = matchedModel?.id ?? model;
       const supportsImage = matchedModel?.architecture?.input_modalities
         ? matchedModel.architecture.input_modalities.includes("image")
         : null;
@@ -195,13 +259,13 @@ export async function checkNvidiaHealth(): Promise<NvidiaHealthStatus> {
         provider,
         keyFormatValid: true,
         reachable: true,
-        selectedVisionModel: model,
+        selectedVisionModel: effectiveModel,
         selectedModelAvailable: models.length === 0 ? true : Boolean(matchedModel),
         selectedModelSupportsImage: supportsImage,
         availableModelsCount: models.length,
         error:
           supportsImage === false
-            ? `Selected model ${model} does not declare image input modality.`
+            ? `Selected model ${effectiveModel} does not declare image input modality.`
             : null,
       };
     }
@@ -378,9 +442,18 @@ function buildErrorResult(
     imageSuitable: null,
     appearsDermoscopic: null,
     imageDomain: "not_checked",
+    skinStatus: null,
     suggestedCategory: null,
+    detectedCondition: null,
+    skinType: null,
+    severity: null,
+    possibleConditions: [],
     visualObservations: [],
     reasoningSummary: null,
+    recommendedSolutions: [],
+    helpfulIngredients: [],
+    thingsToAvoid: [],
+    whenToSeeDoctor: null,
     qualityIssues: [],
     latencyMs,
   };
@@ -410,8 +483,8 @@ async function callVisionCompletions(params: {
     headers,
     body: JSON.stringify({
       model,
-      temperature: 0.1,
-      max_tokens: 900,
+      temperature: 0.15,
+      max_tokens: 2800,
       ...(usingOpenRouter ? { reasoning: { effort: "low" } } : {}),
       messages: [
         {
@@ -433,14 +506,19 @@ async function callVisionCompletions(params: {
   });
 }
 
+function isRetryableUpstreamStatus(status: number): boolean {
+  return [400, 404, 429, 500, 502, 503, 504].includes(status);
+}
+
 /**
  * Sends a sanitized JPEG image (max 1024px) strictly server-side to the configured Vision API,
- * logs raw HTTP status and response body (never logging API keys), parses wrapped JSON robustly,
- * and retries once if parsing fails.
+ * supports multi-model OpenRouter NVIDIA VL fallback, parses wrapped JSON robustly,
+ * and returns detected skin conditions, observations, and personalized skincare solutions.
  */
 export async function analyzeSkinImageWithNvidia(
   sanitizedJpegBuffer: Buffer,
-  module: AnalysisModule
+  module: AnalysisModule,
+  userNotes?: string | null
 ): Promise<NvidiaVisionResult> {
   const { apiKey, baseUrl, model, timeoutMs, usingOpenRouter, keyFormatValid } =
     getVisionConfigFromEnv();
@@ -463,66 +541,66 @@ export async function analyzeSkinImageWithNvidia(
     );
   }
 
+  const cleanedNotes = userNotes?.trim().slice(0, 500) || "";
+  const noteContext = cleanedNotes
+    ? `User symptom note: "${cleanedNotes}". Factor both the visible image and the user's description into your observations and care guidance.`
+    : "No additional user text note provided.";
+
   const modulePrompt =
     module === "disease"
       ? [
-          "Module: Module A (Educational Skin Disease Visual Analysis).",
-          "Target categories: Acne, Eczema, Psoriasis, Rosacea, or 'Unable to assess'.",
+          "Module: Comprehensive Skin Condition, Skin Type & Care Solution Screening.",
+          "Scope: Detect ANY visible skin condition, skin type issue, or healthy skin state—including Dry Skin / Xerosis, Dry or Flaky Patches, Oily / Sebum-Prone Skin, Combination Skin, Acne, Eczema / Atopic Dermatitis, Contact Dermatitis / Allergic Rash, Psoriasis, Rosacea, Fungal Infection (Tinea / Ringworm), Seborrheic Dermatitis, Hyperpigmentation / Dark Spots / Melasma, Hives / Urticaria, Folliculitis, Sunburn, Keratosis Pilaris, Healthy / Normal Skin, or any other visible skin issue.",
           "Rules:",
-          "- Set image_suitable=false and suggested_category='Unable to assess' if the image does NOT clearly show human skin, is blurry/dark/obscured, or does not match Acne, Eczema, Psoriasis, or Rosacea.",
-          "- If visible skin features align educationally with one of Acne, Eczema, Psoriasis, or Rosacea, pick the single closest educational category and summarize observed visual features neutrally.",
+          "- If the image clearly shows human skin, ALWAYS set image_suitable=true and image_domain='clinical_skin'.",
+          "- If skin looks balanced and healthy without obvious lesions/rashes, set skin_status='healthy', detected_condition='Healthy / Normal Appearing Skin', suggested_category='Healthy Skin', severity='None', and still provide daily maintenance care tips.",
+          "- If any issue is visible (for example: dry flaky patch, redness, acne bumps, excess shine/oiliness, scaly plaque, dark spots, rash), set skin_status='issue_detected', name the most accurate primary condition in detected_condition (e.g., 'Dry Skin with Dry Flaky Patch'), map suggested_category to the closest condition label (e.g. 'Dry Skin', 'Oily Skin', 'Acne', 'Eczema', 'Psoriasis', 'Rosacea', 'Contact Dermatitis', 'Fungal Infection', 'Seborrheic Dermatitis', 'Hyperpigmentation', 'Hives', 'Folliculitis', 'Sunburn', or the specific condition name), and list up to 4 differential possibilities in possible_conditions.",
+          "- Provide 3 to 5 concise, practical, gentle skincare & barrier-care solutions in recommended_solutions, 3 to 5 helpful OTC/skincare ingredients in helpful_ingredients, 2 to 4 irritants/habits to avoid in things_to_avoid, and clear red flags in when_to_see_doctor.",
+          "- ONLY set image_suitable=false and skin_status='unable_to_assess' if the image does NOT show human skin (e.g., object, document, landscape) or is completely unreadable.",
         ].join("\n")
       : [
-          "Module: Module B (Educational Skin Lesion Visual Analysis).",
-          "Target categories: MEL, NV, BCC, AKIEC, BKL, DF, VASC, or 'Unable to assess'.",
+          "Module: Pigmented & Vascular Skin Lesion Visual Reference (7-Class Taxonomy).",
+          "Target categories for suggested_category: MEL, NV, BCC, AKIEC, BKL, DF, VASC, or 'Unable to assess'.",
           "Rules:",
-          "- Set appears_dermoscopic=true only if the image shows magnified dermoscopic lesion optics; set appears_dermoscopic=false for ordinary smartphone/camera photos.",
-          "- Set image_suitable=false and suggested_category='Unable to assess' if the image does NOT show a clear skin lesion, is unrelated/blurry/obscured, or lacks sufficient detail to inspect.",
-          "- If an ordinary camera photo shows a skin lesion, explain in reasoning_summary that non-dermoscopic photography cannot match clinical dermoscopy.",
+          "- Set appears_dermoscopic=true only if the image shows magnified dermoscopic optics; set appears_dermoscopic=false for ordinary smartphone/camera photos.",
+          "- Set image_suitable=false and skin_status='unable_to_assess' if the image does NOT show a skin spot/lesion or is too obscured to inspect.",
+          "- Provide safe non-diagnostic care guidance (e.g. sun protection, monitoring ABCDE changes, avoiding home removal) and emphasize in-person dermatologist dermoscopy.",
         ].join("\n");
 
   const basePrompt = [
-    "You are an educational visual skin-image analysis assistant for a research prototype.",
-    "STRICT SAFETY RULES:",
-    "1. You are NOT a medical diagnostic tool. Never state a confirmed diagnosis, never claim clinical validation, and never prescribe treatments.",
+    "You are DermaScan AI, an educational dermatology and skincare visual analysis assistant.",
+    "STRICT SAFETY & OUTPUT RULES:",
+    "1. Provide educational visual observations and gentle general skincare solutions; clarify this is educational screening, not a confirmed medical diagnosis or prescription.",
     "2. Do NOT generate numeric confidence percentages or disease probabilities.",
-    "3. Base visual_observations strictly on visible features in the image.",
+    "3. Keep each string concise (1-2 sentences max) so the full JSON object completes cleanly.",
+    noteContext,
     modulePrompt,
-    "Return ONLY valid JSON matching these exact keys:",
-    '{ "image_suitable": boolean, "appears_dermoscopic": boolean, "image_domain": "clinical_skin" | "dermoscopic" | "non_skin" | "unclear", "suggested_category": string, "visual_observations": string[], "reasoning_summary": string, "quality_issues": string[] }',
+    "Return ONLY a single raw valid JSON object (no markdown fences) with these exact keys:",
+    '{ "image_suitable": boolean, "appears_dermoscopic": boolean, "image_domain": "clinical_skin" | "dermoscopic" | "non_skin" | "unclear", "skin_status": "healthy" | "issue_detected" | "unable_to_assess", "detected_condition": string, "suggested_category": string, "skin_type": string, "severity": "None" | "Mild" | "Moderate" | "Needs Prompt Attention" | "Unknown", "possible_conditions": string[], "visual_observations": string[], "reasoning_summary": string, "recommended_solutions": string[], "helpful_ingredients": string[], "things_to_avoid": string[], "when_to_see_doctor": string, "quality_issues": string[] }',
   ].join("\n");
 
   const base64Image = sanitizedJpegBuffer.toString("base64");
   const startedAt = Date.now();
-  let activeModel = model;
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const prompt =
-      attempt === 0
-        ? basePrompt
-        : `${basePrompt}\nIMPORTANT: Your previous response could not be parsed as JSON. Output ONLY a single raw JSON object with no surrounding text or markdown.`;
+  const candidateModels = usingOpenRouter
+    ? Array.from(new Set([model, ...OPENROUTER_FALLBACK_MODELS]))
+    : [model];
 
-    try {
-      let response = await callVisionCompletions({
-        baseUrl,
-        apiKey,
-        model: activeModel,
-        prompt,
-        base64Image,
-        timeoutMs,
-        usingOpenRouter,
-      });
+  let lastErrorCode: NvidiaErrorCode = "HTTP_ERROR";
+  let lastErrorMessage = "Vision API request failed.";
+  let activeModel = candidateModels[0];
 
-      if (
-        usingOpenRouter &&
-        response.status === 429 &&
-        activeModel !== OPENROUTER_FALLBACK_MODEL
-      ) {
-        console.warn(
-          `[DermaScan][Vision] Upstream 429 on ${activeModel}, retrying with fallback ${OPENROUTER_FALLBACK_MODEL}`
-        );
-        activeModel = OPENROUTER_FALLBACK_MODEL;
-        response = await callVisionCompletions({
+  for (let idx = 0; idx < candidateModels.length; idx++) {
+    activeModel = candidateModels[idx];
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const prompt =
+        attempt === 0
+          ? basePrompt
+          : `${basePrompt}\nIMPORTANT: Output ONLY a single compact valid JSON object with no prose or markdown.`;
+
+      try {
+        const response = await callVisionCompletions({
           baseUrl,
           apiKey,
           model: activeModel,
@@ -531,93 +609,105 @@ export async function analyzeSkinImageWithNvidia(
           timeoutMs,
           usingOpenRouter,
         });
-      }
 
-      const rawResponseBody = await response.text();
-      const latencyMs = Date.now() - startedAt;
+        const rawResponseBody = await response.text();
+        const latencyMs = Date.now() - startedAt;
 
-      // Log raw status code and truncated raw body (strictly never logging the API key)
-      console.info(
-        `[DermaScan][Vision] attempt=${attempt + 1} endpoint=${baseUrl} model=${activeModel} status=${response.status} latencyMs=${latencyMs} rawBody=${rawResponseBody.slice(0, 1500)}`
-      );
-
-      if (response.status === 401 || response.status === 403) {
-        return buildErrorResult(
-          activeModel,
-          "UNAUTHORIZED",
-          `Vision API rejected authentication (HTTP ${response.status}). Verify your API key in Vercel Environment Variables.`,
-          latencyMs
+        console.info(
+          `[DermaScan][Vision] model=${activeModel} attempt=${attempt + 1} status=${response.status} latencyMs=${latencyMs} rawBody=${rawResponseBody.slice(0, 1200)}`
         );
-      }
 
-      if (response.status === 429) {
-        return buildErrorResult(
-          activeModel,
-          "RATE_LIMITED",
-          "Vision API rate limit reached (HTTP 429). Please wait briefly and try again.",
-          latencyMs
+        if (response.status === 401 || response.status === 403) {
+          return buildErrorResult(
+            activeModel,
+            "UNAUTHORIZED",
+            `Vision API rejected authentication (HTTP ${response.status}). Verify NVIDIA_API_KEY in Vercel Environment Variables.`,
+            latencyMs
+          );
+        }
+
+        if (!response.ok) {
+          lastErrorCode = response.status === 429 ? "RATE_LIMITED" : "HTTP_ERROR";
+          lastErrorMessage =
+            response.status === 429
+              ? "Vision API rate limit reached (HTTP 429). Please wait briefly and try again."
+              : `Vision API returned HTTP ${response.status} on ${activeModel}.`;
+
+          if (isRetryableUpstreamStatus(response.status) && idx < candidateModels.length - 1) {
+            console.warn(
+              `[DermaScan][Vision] HTTP ${response.status} on ${activeModel}, falling back to next model`
+            );
+            break; // try next candidate model immediately
+          }
+
+          return buildErrorResult(activeModel, lastErrorCode, lastErrorMessage, latencyMs);
+        }
+
+        const apiPayload = JSON.parse(rawResponseBody);
+        const rawContent = extractMessageText(apiPayload);
+        const parsedJson = extractJsonObject(rawContent);
+        const validated =
+          module === "disease"
+            ? DiseaseVisionResponseSchema.parse(parsedJson)
+            : LesionVisionResponseSchema.parse(parsedJson);
+
+        const resolvedCondition =
+          validated.detected_condition || validated.suggested_category || "Skin Observation";
+
+        return {
+          success: true,
+          modelUsed: activeModel,
+          errorCode: null,
+          errorMessage: null,
+          imageSuitable: validated.image_suitable,
+          appearsDermoscopic: validated.appears_dermoscopic,
+          imageDomain: validated.image_domain,
+          skinStatus: validated.skin_status,
+          suggestedCategory: validated.suggested_category,
+          detectedCondition: resolvedCondition,
+          skinType: validated.skin_type,
+          severity: validated.severity,
+          possibleConditions: validated.possible_conditions,
+          visualObservations: validated.visual_observations,
+          reasoningSummary: validated.reasoning_summary,
+          recommendedSolutions: validated.recommended_solutions,
+          helpfulIngredients: validated.helpful_ingredients,
+          thingsToAvoid: validated.things_to_avoid,
+          whenToSeeDoctor: validated.when_to_see_doctor || null,
+          qualityIssues: validated.quality_issues,
+          latencyMs,
+        };
+      } catch (err) {
+        const latencyMs = Date.now() - startedAt;
+        const isTimeout = err instanceof Error && err.name === "TimeoutError";
+        const errMessage = err instanceof Error ? err.message : "Unknown error";
+
+        console.warn(
+          `[DermaScan][Vision] model=${activeModel} attempt=${attempt + 1} error=${isTimeout ? "TIMEOUT" : "PARSE_OR_NETWORK"} latencyMs=${latencyMs} detail=${errMessage}`
         );
-      }
 
-      if (!response.ok) {
-        return buildErrorResult(
-          activeModel,
-          "HTTP_ERROR",
-          `Vision API returned HTTP ${response.status}.`,
-          latencyMs
-        );
-      }
-
-      const apiPayload = JSON.parse(rawResponseBody);
-      const rawContent = extractMessageText(apiPayload);
-      const parsedJson = extractJsonObject(rawContent);
-      const validated =
-        module === "disease"
-          ? DiseaseVisionResponseSchema.parse(parsedJson)
-          : LesionVisionResponseSchema.parse(parsedJson);
-
-      return {
-        success: true,
-        modelUsed: activeModel,
-        errorCode: null,
-        errorMessage: null,
-        imageSuitable: validated.image_suitable,
-        appearsDermoscopic: validated.appears_dermoscopic,
-        imageDomain: validated.image_domain,
-        suggestedCategory: validated.suggested_category,
-        visualObservations: validated.visual_observations,
-        reasoningSummary: validated.reasoning_summary,
-        qualityIssues: validated.quality_issues,
-        latencyMs,
-      };
-    } catch (err) {
-      const latencyMs = Date.now() - startedAt;
-      const isTimeout = err instanceof Error && err.name === "TimeoutError";
-      const errMessage = err instanceof Error ? err.message : "Unknown error";
-
-      console.warn(
-        `[DermaScan][Vision] attempt=${attempt + 1} error=${isTimeout ? "TIMEOUT" : "PARSE_OR_NETWORK"} model=${activeModel} latencyMs=${latencyMs} detail=${errMessage}`
-      );
-
-      if (!isTimeout && attempt === 0) {
-        continue; // Retry once on parse/validation failure
-      }
-
-      return buildErrorResult(
-        activeModel,
-        isTimeout ? "TIMEOUT" : "PARSE_ERROR",
-        isTimeout
+        lastErrorCode = isTimeout ? "TIMEOUT" : "PARSE_ERROR";
+        lastErrorMessage = isTimeout
           ? "Vision API request timed out before completing."
-          : "Vision API returned an unexpected or unparseable response.",
-        latencyMs
-      );
+          : "Vision API returned an unexpected or unparseable response.";
+
+        if (!isTimeout && attempt === 0) {
+          continue; // retry once on same model if JSON parse failed
+        }
+
+        if (idx < candidateModels.length - 1) {
+          break; // try next fallback model
+        }
+
+        return buildErrorResult(activeModel, lastErrorCode, lastErrorMessage, latencyMs);
+      }
     }
   }
 
   return buildErrorResult(
     activeModel,
-    "PARSE_ERROR",
-    "Vision API returned an unexpected or unparseable response.",
+    lastErrorCode,
+    lastErrorMessage,
     Date.now() - startedAt
   );
 }

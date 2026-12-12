@@ -12,13 +12,14 @@ import type { AnalysisModule, AnalysisResponsePayload, NvidiaVisionResult } from
 export async function executeModuleAnalysis(
   module: AnalysisModule,
   imageBuffer: Buffer,
-  sizeBytes: number
+  sizeBytes: number,
+  userNotes?: string | null
 ): Promise<AnalysisResponsePayload> {
   const requestId = randomUUID();
   const preprocessed = await preprocessSkinImage(imageBuffer, sizeBytes);
 
   const nvidiaAnalysis: NvidiaVisionResult = preprocessed.quality.passesBasicQuality
-    ? await analyzeSkinImageWithNvidia(preprocessed.sanitizedJpegBuffer, module)
+    ? await analyzeSkinImageWithNvidia(preprocessed.sanitizedJpegBuffer, module, userNotes)
     : {
         success: false,
         modelUsed: null,
@@ -27,10 +28,19 @@ export async function executeModuleAnalysis(
         imageSuitable: false,
         appearsDermoscopic: null,
         imageDomain: "unclear",
+        skinStatus: "unable_to_assess",
         suggestedCategory: "Unable to assess",
+        detectedCondition: null,
+        skinType: null,
+        severity: null,
+        possibleConditions: [],
         visualObservations: [],
         reasoningSummary:
-          "Skipped NVIDIA Vision API call because local Sharp optical quality checks failed.",
+          "Skipped NVIDIA Vision API call because the uploaded image appeared blank or failed baseline optical checks.",
+        recommendedSolutions: [],
+        helpfulIngredients: [],
+        thingsToAvoid: [],
+        whenToSeeDoctor: null,
         qualityIssues: preprocessed.quality.qualityWarnings,
         latencyMs: null,
       };
@@ -40,5 +50,6 @@ export async function executeModuleAnalysis(
     module,
     quality: preprocessed.quality,
     nvidiaAnalysis,
+    userNotes: userNotes?.trim() || null,
   });
 }
